@@ -87,7 +87,7 @@ ndarray = { version = "0.15.4", features = ["serde"] }
 ndarray-rand = "0.14.0"
 ndarray-stats = "0.5.1"
 # Rastgele sayı üretimi
-rand = "0.8.5"
+rand = "0.9.4"
 rand_distr = "0.4.3"
 
 # Serileştirme
