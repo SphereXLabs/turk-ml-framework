@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["DSL_KOMUTLARI","YERLESIK_ISLEVLER"],"enum":["BetikOlay","Deger"],"fn":["anlamsal_denetle","blok_acik_mi","calistir","dosya_calistir","oturumda_calistir","sozdizimi_denetle"],"struct":["BetikOzeti","Oturum","YapiNesnesi"]};

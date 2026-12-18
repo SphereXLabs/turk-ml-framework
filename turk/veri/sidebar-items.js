@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["bicim_denetle","csv_semasi_oku","mnist_csv_indir"],"mod":["mnist"],"struct":["CsvEpochOkuyucu","CsvSemasi","CsvVeriAkisi"]};

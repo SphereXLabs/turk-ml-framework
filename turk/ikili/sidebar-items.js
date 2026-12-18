@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["BICIM_SURUMU","IMZA"],"fn":["govde_coz","govde_kodla","govdeyi_ayir","imzali_mi","kodla"],"struct":["IkiliHata"]};

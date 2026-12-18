@@ -1,0 +1,2226 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TÜRK — ALPER &amp; Göktürk Kokpit</title>
+  <meta name="description" content="ALPER v0.4: bilgi bankası, Wikipedia köprüsü, not/sayaç/birim araçları — yerli turk MLP, harici LLM yok" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg0:#080a0e; --bg1:#10151e; --bg2:#171e2b; --line:rgba(110,198,212,.16);
+      --text:#e8ecf4; --muted:#8b95a8; --accent:#e8c478; --ok:#5ecf9a; --err:#f07178;
+      --cyan:#6ec6d4; --radius:12px; --font:"Sora",system-ui,sans-serif; --mono:"IBM Plex Mono",ui-monospace,monospace;
+    }
+    *{box-sizing:border-box} html,body{height:100%;margin:0}
+    body{font-family:var(--font);color:var(--text);min-height:100vh;background:radial-gradient(ellipse 80% 50% at 0% 0%,rgba(232,196,120,.1),transparent 50%),radial-gradient(ellipse 60% 45% at 100% 10%,rgba(110,198,212,.08),transparent 45%),linear-gradient(180deg,var(--bg0),#05070a)}
+    .shell{max-width:1360px;margin:0 auto;padding:1.1rem 1.2rem 2rem;display:flex;flex-direction:column;gap:1rem;min-height:100vh}
+    header.hero{display:grid;gap:.4rem;padding-bottom:.75rem;border-bottom:1px solid var(--line)}
+    .runes{letter-spacing:.35em;color:var(--cyan);margin:0;font-size:1.05rem}
+    .brand{margin:0;font-size:clamp(1.7rem,4vw,2.4rem);font-weight:700;letter-spacing:.08em;color:var(--accent)}
+    .brand span{color:var(--text);letter-spacing:.03em}
+    .tagline{margin:0;color:var(--muted);max-width:54rem;line-height:1.5;font-size:.94rem}
+    .nav-links{display:flex;flex-wrap:wrap;gap:.75rem 1.1rem;align-items:center}
+    .nav-links a{color:var(--cyan);text-decoration:none;font-size:.85rem}
+    .nav-links a:hover{color:var(--accent);text-decoration:underline}
+    .layout{display:grid;grid-template-columns:1.05fr .95fr;gap:1rem;flex:1;min-height:0}
+    @media(max-width:980px){.layout{grid-template-columns:1fr}}
+    .panel{background:color-mix(in srgb,var(--bg1) 94%,transparent);border:1px solid var(--line);border-radius:calc(var(--radius) + 2px);overflow:hidden;backdrop-filter:blur(8px);display:flex;flex-direction:column;min-height:0}
+    .panel-h{display:flex;justify-content:space-between;align-items:center;gap:.5rem;padding:.7rem 1rem;border-bottom:1px solid var(--line);font-size:.75rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+    .panel-h strong{color:var(--text);font-size:.92rem;letter-spacing:.02em;text-transform:none;font-weight:600}
+    .chat{flex:1;overflow:auto;padding:.9rem 1rem;display:flex;flex-direction:column;gap:.65rem;min-height:280px;max-height:440px;background:#07090d}
+    .bubble{max-width:96%;padding:.7rem .9rem;border-radius:10px;font-size:.86rem;line-height:1.5}
+    .bubble.user{align-self:flex-end;background:rgba(232,196,120,.14);border:1px solid rgba(232,196,120,.28);color:var(--accent);white-space:pre-wrap}
+    .bubble.bot{align-self:flex-start;background:rgba(110,198,212,.08);border:1px solid rgba(110,198,212,.22);color:#d5e8ee}
+    .bubble.err{border-color:rgba(240,113,120,.4);color:var(--err)}
+    .bubble .who{display:block;font-size:.68rem;letter-spacing:.08em;text-transform:uppercase;opacity:.7;margin-bottom:.25rem}
+    .badge{display:inline-block;margin:.35rem .25rem 0 0;padding:.18rem .42rem;border-radius:6px;font-family:var(--mono);font-size:.7rem;background:rgba(232,196,120,.12);color:var(--accent);border:1px solid rgba(232,196,120,.25)}
+    .badge.ok{background:rgba(94,207,154,.12);color:var(--ok);border-color:rgba(94,207,154,.3)}
+    .badge.metric{background:rgba(110,198,212,.1);color:var(--cyan);border-color:rgba(110,198,212,.28)}
+    .rich p{margin:.35rem 0}
+    .rich ul{margin:.35rem 0 .35rem 1.1rem;padding:0}
+    .rich li{margin:.15rem 0}
+    .rich strong{color:var(--accent);font-weight:600}
+    .rich code{font-family:var(--mono);font-size:.8rem;background:rgba(0,0,0,.35);padding:.08rem .28rem;border-radius:4px;color:#9fd8e2}
+    .rich pre{margin:.45rem 0;padding:.65rem .75rem;background:#05070a;border:1px solid var(--line);border-radius:8px;overflow:auto;font-family:var(--mono);font-size:.78rem;line-height:1.45;color:#b8e0e8;white-space:pre}
+    .chips{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.55rem}
+    .chip{font-size:.72rem;padding:.28rem .55rem;border-radius:999px;border:1px solid rgba(110,198,212,.35);background:rgba(110,198,212,.08);color:var(--cyan);cursor:pointer;font-family:var(--font)}
+    .chip:hover{border-color:var(--accent);color:var(--accent)}
+    .composer{display:flex;gap:.5rem;padding:.75rem 1rem 1rem;border-top:1px solid var(--line);align-items:center}
+    .composer input{flex:1;font-family:var(--font);font-size:.95rem;padding:.7rem .9rem;border-radius:8px;border:1px solid var(--line);background:var(--bg2);color:var(--text);outline:none}
+    .composer input:focus{border-color:var(--cyan)}
+    .btn{border:none;border-radius:8px;padding:.65rem .95rem;font-family:var(--font);font-weight:700;font-size:.86rem;cursor:pointer;white-space:nowrap}
+    .btn:disabled{opacity:.5;cursor:wait}
+    .btn-primary{background:linear-gradient(135deg,var(--accent),#c9a04e);color:#1a1408}
+    .btn-mic,.btn-sec{background:var(--bg2);color:var(--cyan);border:1px solid var(--line)}
+    .btn-mic.listening{border-color:var(--err);color:var(--err)}
+    .btn-sec{color:var(--text);font-weight:600;padding:.5rem .85rem}
+    .hints{display:flex;flex-wrap:wrap;gap:.4rem;padding:0 1rem .85rem}
+    .hint{font-size:.72rem;padding:.3rem .55rem;border-radius:999px;border:1px solid var(--line);color:var(--muted);background:transparent;cursor:pointer;font-family:var(--font)}
+    .hint:hover{color:var(--accent);border-color:#b8924a}
+    .right-stack{display:flex;flex-direction:column;gap:1rem;min-height:0}
+    .chart-wrap{position:relative;height:200px;padding:.55rem .9rem .35rem}
+    .summary{margin:0;padding:.7rem 1rem;font-family:var(--mono);font-size:.74rem;line-height:1.45;color:var(--cyan);white-space:pre-wrap;max-height:120px;overflow:auto;border-top:1px solid var(--line);background:rgba(0,0,0,.22)}
+    .telemetry{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;padding:.75rem 1rem;border-top:1px solid var(--line)}
+    .metric{background:rgba(110,198,212,.05);border:1px solid var(--line);border-radius:8px;padding:.55rem .65rem}
+    .metric .k{font-size:.68rem;color:var(--muted);letter-spacing:.06em;text-transform:uppercase}
+    .metric .v{font-family:var(--mono);font-size:.95rem;color:var(--ok);margin-top:.15rem}
+    .infer{padding:.75rem 1rem 1rem;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:.55rem}
+    .infer-inputs{display:flex;flex-wrap:wrap;gap:.45rem}
+    .infer-inputs label{display:flex;flex-direction:column;gap:.2rem;font-size:.7rem;color:var(--muted)}
+    .infer-inputs input{width:5.2rem;font-family:var(--mono);font-size:.85rem;padding:.4rem .5rem;border-radius:6px;border:1px solid var(--line);background:var(--bg2);color:var(--text)}
+    .infer-actions{display:flex;flex-wrap:wrap;gap:.45rem}
+    .infer-out{font-family:var(--mono);font-size:.8rem;color:var(--ok);min-height:1.3em;white-space:pre-wrap}
+    .infer-out.err{color:var(--err)}.infer-out.muted{color:var(--muted)}
+    .status{font-family:var(--mono);font-size:.78rem;color:var(--muted)}.status.ok{color:var(--ok)}.status.err{color:var(--err)}
+    footer{margin-top:auto;padding-top:.4rem;font-size:.8rem;color:var(--muted);display:flex;flex-wrap:wrap;gap:.75rem 1.2rem}
+    footer a{color:var(--accent);text-decoration:none} footer a:hover{text-decoration:underline}
+    .brain-bar{padding:.55rem 1rem;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;justify-content:space-between}
+    .brain-bar .meta{font-family:var(--mono);font-size:.72rem;color:var(--muted)}
+    .teach-row{display:flex;flex-wrap:wrap;gap:.4rem;padding:.55rem 1rem .75rem;border-top:1px solid var(--line);align-items:center}
+    .teach-row input,.teach-row select{font-family:var(--font);font-size:.82rem;padding:.45rem .55rem;border-radius:6px;border:1px solid var(--line);background:var(--bg2);color:var(--text);outline:none}
+    .teach-row input{flex:1;min-width:140px}
+    .teach-row select{max-width:170px}
+    .teach-row label{font-size:.68rem;color:var(--muted);letter-spacing:.04em;width:100%}
+    .panel-h .panel-actions{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center}
+    .btn-xs{font-size:.72rem;padding:.32rem .55rem;border-radius:6px;font-weight:600}
+    .train-dsl{margin-top:.55rem;display:inline-flex;align-items:center;gap:.35rem;font-size:.78rem;padding:.4rem .7rem;border-radius:8px;border:1px solid rgba(94,207,154,.45);background:rgba(94,207,154,.12);color:var(--ok);cursor:pointer;font-family:var(--font);font-weight:700}
+    .train-dsl:hover{border-color:var(--accent);color:var(--accent)}
+    .train-dsl:disabled{opacity:.5;cursor:wait}
+    .softmax{margin-top:.55rem;padding:.45rem .55rem;border-radius:8px;border:1px solid rgba(110,198,212,.2);background:rgba(0,0,0,.22)}
+    .softmax .cap{font-size:.62rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:.35rem}
+    .softmax .row{display:grid;grid-template-columns:minmax(5.5rem,7.2rem) 1fr 2.6rem;gap:.35rem;align-items:center;margin:.22rem 0}
+    .softmax .lab{font-family:var(--mono);font-size:.66rem;color:var(--cyan);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .softmax .track{height:7px;border-radius:999px;background:rgba(110,198,212,.1);overflow:hidden}
+    .softmax .fill{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#4aa8b8,var(--accent));min-width:2px;transition:width .4s ease}
+    .softmax .pct{font-family:var(--mono);font-size:.66rem;color:var(--ok);text-align:right}
+    .rich a{color:var(--cyan);text-decoration:underline;text-underline-offset:2px}
+    .rich a:hover{color:var(--accent)}
+    .countdown{margin-top:.55rem;padding:.65rem .75rem;border-radius:10px;border:1px solid rgba(232,196,120,.35);background:rgba(232,196,120,.08);display:flex;flex-direction:column;gap:.35rem;max-width:16rem}
+    .countdown .cd-label{font-size:.68rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+    .countdown .cd-time{font-family:var(--mono);font-size:1.65rem;font-weight:700;color:var(--accent);letter-spacing:.06em}
+    .countdown.done{border-color:rgba(94,207,154,.45);background:rgba(94,207,154,.1)}
+    .countdown.done .cd-time{color:var(--ok)}
+    .countdown .cd-bar{height:6px;border-radius:999px;background:rgba(0,0,0,.35);overflow:hidden}
+    .countdown .cd-fill{height:100%;background:linear-gradient(90deg,var(--accent),var(--ok));transition:width .2s linear}
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="hero">
+      <p class="runes" aria-hidden="true">𐱅𐰇𐰼𐰰 · ALPER</p>
+      <h1 class="brand">Göktürk <span>Kokpit</span></h1>
+      <p class="tagline">
+        ALPER v0.4 — yerli <code>turk</code> MLP + 150+ kartlık bilgi bankası, Wikipedia köprüsü,
+        not defteri / sayaç / birim çevirici. Harici LLM yok.
+      </p>
+      <div class="nav-links">
+        <a href="../playground/">WASM Playground</a>
+        <a href="../turk/">API Docs</a>
+        <a href="https://github.com/SphereXLabs/turk-ml-framework">GitHub</a>
+        <span class="status" id="status">WASM yükleniyor…</span>
+      </div>
+    </header>
+
+    <div class="layout">
+      <section class="panel" aria-label="ALPER asistan">
+        <div class="panel-h">
+          <strong>ALPER · Derin Sohbet Beyni</strong>
+          <div class="panel-actions">
+            <span id="panel-sub">ALPER v0.4 · 30 niyet · bilgi bankası</span>
+            <button type="button" class="btn btn-sec btn-xs" id="clear-chat-btn" title="Sohbet balonlarını temizle">Sohbeti Temizle</button>
+          </div>
+        </div>
+        <div class="chat" id="chat" aria-live="polite"></div>
+        <div class="hints" id="hints"></div>
+        <div class="brain-bar">
+          <span class="meta" id="brain-meta">Beyin: henüz eğitilmedi</span>
+          <button type="button" class="btn btn-sec" id="retrain-btn" disabled>ALPER'i Yeniden Eğit</button>
+        </div>
+        <div class="teach-row">
+          <label>Öğret &amp; Yeniden Eğit — kalıcı <code>localStorage</code> · veya: Öğren: cümle -&gt; niyet</label>
+          <input id="teach-phrase" type="text" placeholder="Örn: bunu biraz daha aç" autocomplete="off" />
+          <select id="teach-intent" aria-label="Niyet"></select>
+          <button type="button" class="btn btn-sec" id="teach-btn" disabled>Öğret &amp; Yeniden Eğit</button>
+          <button type="button" class="btn btn-sec btn-xs" id="reset-taught-btn" title="Öğretilen özel cümleleri sil">Öğretilenleri Sıfırla</button>
+        </div>
+        <div class="composer">
+          <button type="button" class="btn btn-mic" id="mic-btn" title="Mikrofon">🎙</button>
+          <input id="cmd" type="text" placeholder='Örn: "benim adım Misafir" · "sen ChatGPT misin?" · "XOR DSL üret"' autocomplete="off" />
+          <button type="button" class="btn btn-primary" id="send-btn">Gönder</button>
+        </div>
+      </section>
+
+      <div class="right-stack">
+        <section class="panel">
+          <div class="panel-h"><strong>Canlı Telemetri</strong><span id="chart-mode">ALPER beyni</span></div>
+          <div class="chart-wrap"><canvas id="chart"></canvas></div>
+          <div class="telemetry">
+            <div class="metric"><div class="k">Epoch</div><div class="v" id="m-epoch">—</div></div>
+            <div class="metric"><div class="k">Loss</div><div class="v" id="m-loss">—</div></div>
+            <div class="metric"><div class="k">Accuracy</div><div class="v" id="m-acc">—</div></div>
+          </div>
+          <pre class="summary" id="summary">(model / beyin özeti)</pre>
+        </section>
+        <section class="panel">
+          <div class="panel-h"><strong>Canlı Çıkarım (Motor)</strong><span>inference</span></div>
+          <div class="infer">
+            <div class="infer-inputs" id="infer-inputs"></div>
+            <div class="infer-actions">
+              <button type="button" class="btn-sec" id="predict-btn" disabled>Tahmin Et</button>
+              <button type="button" class="btn-sec" id="download-btn" disabled>Modeli JSON İndir</button>
+            </div>
+            <div class="infer-out muted" id="infer-out">Motor eğitildikten sonra canlı tahmin.</div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <footer>
+      <span>SphereX Labs · TÜRK v0.4 · ALPER v0.4</span>
+      <a href="../playground/">Playground</a>
+      <a href="../turk/">Dokümantasyon</a>
+    </footer>
+  </div>
+
+  <script type="module">
+    import {
+      ALPER_VERSION, INTENTS, DATASET, ARTICLES, HINTS, ENGINE_PRESETS,
+      lookupArticle, datasetStats,
+    } from "./alper_beyin.js";
+
+    const CONFIDENCE_GATE = 0.72;
+    const MEMORY_KEY = "alper_kokpit_memory_v3";
+    const TAUGHT_KEY = "alper_taught_examples_v3";
+    const PROFILE_KEY = "alper_user_profile";
+    const CONTEXT_KEY = "alper_dialog_context_v3";
+    const TRAIN_EPOCHS = 110;
+    const TRAIN_BATCH = 16;
+    const BRAIN_CACHE_KEY = "alper_brain_weights_v040";
+    const NOTES_KEY = "alper_notes_v04";
+    const GUEST_NAME = "Misafir";
+    const USER_LABEL = "Kullanıcı";
+    const KB_URL = new URL("./bilgi_bankasi.json", import.meta.url);
+
+    const STOP = new Set([
+      "ve","veya","ile","bir","bu","şu","o","da","de","ki","mi","mu","mü","icin","için",
+      "gibi","kadar","daha","en","çok","cok","ya","ama","fakat","lütfen","lutfen",
+      "var","yok","olan","olarak",
+    ]);
+
+    function normalizeTr(s) {
+      return (s || "").toLocaleLowerCase("tr-TR").normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9ğüşıöç\s._'-]/gi, " ")
+        .replace(/\s+/g, " ").trim();
+    }
+    function stemTr(tok) {
+      let t = tok.replace(/^'+|'+$/g, "");
+      const suffixes = [
+        "lariniz","leriniz","larimiz","lerimiz","siniz","siniz",
+        "iyorlar","uyorlar","uyoruz","iyoruz","makta","mekte",
+        "lardan","lerden","larla","lerle","daki","deki",
+        "iyor","uyor","arak","erek","mış","mis","muş","mus",
+        "dir","dır","dur","dür","tir","tır","tur","tür",
+        "dan","den","tan","ten","nin","nın","nun","nün",
+        "lar","ler","lık","lik","luk","lük","mak","mek",
+        "ın","in","un","ün","ım","im","um","üm",
+        "yu","yü","yı","yi","ya","ye",
+      ];
+      for (const s of suffixes) {
+        if (t.length > s.length + 2 && t.endsWith(s)) { t = t.slice(0, -s.length); break; }
+      }
+      return t;
+    }
+    function tokenizeUnigrams(text) {
+      return normalizeTr(text).split(/\s+/).map(stemTr).filter((t) => t.length > 1 && !STOP.has(t));
+    }
+    function tokenize(text) {
+      const uni = tokenizeUnigrams(text);
+      const bi = [];
+      for (let i = 0; i < uni.length - 1; i++) bi.push(`${uni[i]}_${uni[i + 1]}`);
+      return [...uni, ...bi];
+    }
+
+    function buildVocabulary(docs) {
+      const df = new Map();
+      for (const doc of docs) {
+        const uniq = new Set(tokenize(doc));
+        for (const t of uniq) df.set(t, (df.get(t) || 0) + 1);
+      }
+      return [...df.entries()]
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .slice(0, 640)
+        .map(([term, d]) => ({ term, df: d, idf: Math.log((1 + docs.length) / (1 + d)) + 1 }));
+    }
+    function vectorize(text, vocab) {
+      const toks = tokenize(text);
+      const vocabSet = new Set(vocab.map((v) => v.term));
+      const known = toks.filter((t) => vocabSet.has(t)).length;
+      const oovRatio = toks.length ? 1 - known / toks.length : 1;
+      const tf = new Map();
+      for (const t of toks) tf.set(t, (tf.get(t) || 0) + 1);
+      const len = Math.max(toks.length, 1);
+      const vector = vocab.map(({ term, idf }) => ((tf.get(term) || 0) / len) * idf);
+      return { vector, oovRatio, tokenCount: toks.length, knownCount: known };
+    }
+    function oneHot(i, n) { const y = Array(n).fill(0); y[i] = 1; return y; }
+
+    function loadTaught() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(TAUGHT_KEY) || "[]");
+        return Array.isArray(raw) ? raw.filter((e) => e?.phrase && INTENTS.includes(e.intent)) : [];
+      } catch { return []; }
+    }
+    function saveTaught(list) { localStorage.setItem(TAUGHT_KEY, JSON.stringify(list.slice(-200))); }
+    function loadProfile() {
+      try { return JSON.parse(localStorage.getItem(PROFILE_KEY) || "{}") || {}; }
+      catch { return {}; }
+    }
+    function saveProfile(p) { localStorage.setItem(PROFILE_KEY, JSON.stringify(p)); }
+    function loadContext() {
+      try { return JSON.parse(localStorage.getItem(CONTEXT_KEY) || "{}") || {}; }
+      catch { return {}; }
+    }
+    function saveContext(c) { localStorage.setItem(CONTEXT_KEY, JSON.stringify(c)); }
+
+    function allTrainingDocs() {
+      const taught = loadTaught();
+      const docs = INTENTS.flatMap((i) => DATASET[i] || []);
+      for (const t of taught) docs.push(t.phrase);
+      return docs;
+    }
+    function buildTrainingMatrices(vocab) {
+      const x = [], y = [];
+      const taught = loadTaught();
+      INTENTS.forEach((intent, idx) => {
+        for (const phrase of DATASET[intent] || []) {
+          x.push(vectorize(phrase, vocab).vector);
+          y.push(oneHot(idx, INTENTS.length));
+        }
+      });
+      for (const t of taught) {
+        const idx = INTENTS.indexOf(t.intent);
+        if (idx < 0) continue;
+        x.push(vectorize(t.phrase, vocab).vector);
+        y.push(oneHot(idx, INTENTS.length));
+      }
+      return { x, y };
+    }
+
+    const chatEl = document.getElementById("chat");
+    const cmdEl = document.getElementById("cmd");
+    const sendBtn = document.getElementById("send-btn");
+    const micBtn = document.getElementById("mic-btn");
+    const statusEl = document.getElementById("status");
+    const summaryEl = document.getElementById("summary");
+    const brainMeta = document.getElementById("brain-meta");
+    const retrainBtn = document.getElementById("retrain-btn");
+    const chartMode = document.getElementById("chart-mode");
+    const inferInputsEl = document.getElementById("infer-inputs");
+    const inferOutEl = document.getElementById("infer-out");
+    const predictBtn = document.getElementById("predict-btn");
+    const downloadBtn = document.getElementById("download-btn");
+    const hintsEl = document.getElementById("hints");
+    const teachPhraseEl = document.getElementById("teach-phrase");
+    const teachIntentEl = document.getElementById("teach-intent");
+    const teachBtn = document.getElementById("teach-btn");
+    const resetTaughtBtn = document.getElementById("reset-taught-btn");
+    const clearChatBtn = document.getElementById("clear-chat-btn");
+
+    let TurkWasmRunner = null, AlperBeyin = null, ready = false, busy = false;
+    let brain = null, vocab = [], engineRunner = null;
+    let memory = [];
+    let profile = loadProfile();
+    let context = Object.assign({
+      lastIntent: null, lastTopic: null, lastConcept: null, lastModelMetrics: null, userProfile: null,
+    }, loadContext());
+
+    /** Asenkron bilgi bankası (eğitimi bloklamaz) */
+    let kbReady = false, kbArticles = [], kbVocab = [], kbVectors = [];
+    let kbLoadPromise = null;
+
+    try { memory = JSON.parse(localStorage.getItem(MEMORY_KEY) || "[]"); } catch { memory = []; }
+
+    INTENTS.forEach((intent) => {
+      const opt = document.createElement("option");
+      opt.value = intent; opt.textContent = intent;
+      teachIntentEl.appendChild(opt);
+    });
+
+    const chart = new Chart(document.getElementById("chart"), {
+      type: "line",
+      data: {
+        labels: [],
+        datasets: [
+          { label: "Loss", data: [], borderColor: "#e8c478", tension: 0.25, pointRadius: 1.5, borderWidth: 2, yAxisID: "y" },
+          { label: "Accuracy", data: [], borderColor: "#6ec6d4", tension: 0.25, pointRadius: 1.5, borderWidth: 2, yAxisID: "y1" },
+        ],
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { labels: { color: "#8b95a8", font: { family: "Sora", size: 11 } } } },
+        scales: {
+          x: { ticks: { color: "#8b95a8", maxTicksLimit: 8 }, grid: { color: "rgba(110,198,212,.06)" } },
+          y: { position: "left", ticks: { color: "#e8c478" }, grid: { color: "rgba(232,196,120,.06)" } },
+          y1: { position: "right", min: 0, max: 1, ticks: { color: "#6ec6d4" }, grid: { drawOnChartArea: false } },
+        },
+      },
+    });
+
+    function saveMemory() {
+      memory = memory.slice(-50);
+      localStorage.setItem(MEMORY_KEY, JSON.stringify(memory));
+    }
+    function setStatus(t, k) {
+      statusEl.textContent = t;
+      statusEl.className = "status" + (k ? ` ${k}` : "");
+    }
+    function escapeHtml(s) {
+      return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+        .replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+    }
+    // Dış kaynaklardan gelen bağlantılar: yalnızca http(s), öznitelik için kaçışlanmış
+    function safeUrl(u) {
+      try {
+        const url = new URL(String(u));
+        if (url.protocol === "http:" || url.protocol === "https:") return escapeHtml(url.href);
+      } catch (_) {}
+      return "#";
+    }
+    function renderMarkdownLite(md) {
+      const parts = String(md).split(/```/);
+      let html = "";
+      for (let i = 0; i < parts.length; i++) {
+        if (i % 2 === 1) {
+          const body = parts[i].replace(/^\w*\n/, "");
+          html += `<pre><code>${escapeHtml(body.trimEnd())}</code></pre>`;
+        } else {
+          let block = escapeHtml(parts[i]);
+          block = block.replace(/`([^`]+)`/g, "<code>$1</code>");
+          block = block.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+          block = block.replace(
+            /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,
+            (_, label, href) => `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`
+          );
+          const lines = block.split("\n");
+          let buf = "", inList = false;
+          for (const line of lines) {
+            if (/^\s*[-•]\s+/.test(line)) {
+              if (!inList) { buf += "<ul>"; inList = true; }
+              buf += `<li>${line.replace(/^\s*[-•]\s+/, "")}</li>`;
+            } else {
+              if (inList) { buf += "</ul>"; inList = false; }
+              if (line.trim()) buf += `<p>${line}</p>`;
+            }
+          }
+          if (inList) buf += "</ul>";
+          html += buf;
+        }
+      }
+      return html;
+    }
+
+    let pendingSoftmax = null;
+    let pendingResolvedIntent = null;
+    function topKSoftmax(probabilities, k = 3, resolvedIntent = null) {
+      const arr = (probabilities || []).map((p, i) => ({
+        intent: INTENTS[i] || `i${i}`,
+        p: Number(p) || 0,
+        i,
+      }));
+      // Üstteki niyet rozeti ile 1. Softmax barı her zaman aynı kaynaktan gelsin
+      if (resolvedIntent && INTENTS.includes(resolvedIntent)) {
+        const primary = arr.find((x) => x.intent === resolvedIntent);
+        const rest = arr
+          .filter((x) => x.intent !== resolvedIntent)
+          .sort((a, b) => b.p - a.p);
+        const out = [];
+        if (primary) out.push(primary);
+        for (const row of rest) {
+          if (out.length >= k) break;
+          out.push(row);
+        }
+        return out;
+      }
+      arr.sort((a, b) => b.p - a.p);
+      return arr.slice(0, k);
+    }
+    function appendSoftmaxBars(parent, probabilities, resolvedIntent = null) {
+      const top = topKSoftmax(probabilities, 3, resolvedIntent);
+      if (!top.length) return;
+      const wrap = document.createElement("div");
+      wrap.className = "softmax";
+      wrap.setAttribute("aria-label", "Softmax ilk 3 niyet");
+      const cap = document.createElement("div");
+      cap.className = "cap";
+      cap.textContent = "Softmax · ilk 3 niyet";
+      wrap.appendChild(cap);
+      for (const row of top) {
+        const r = document.createElement("div");
+        r.className = "row";
+        const lab = document.createElement("span");
+        lab.className = "lab";
+        lab.title = row.intent;
+        lab.textContent = row.intent;
+        const track = document.createElement("div");
+        track.className = "track";
+        const fill = document.createElement("span");
+        fill.className = "fill";
+        fill.style.width = `${Math.max(0, Math.min(100, row.p * 100)).toFixed(1)}%`;
+        track.appendChild(fill);
+        const pct = document.createElement("span");
+        pct.className = "pct";
+        pct.textContent = `%${(row.p * 100).toFixed(1)}`;
+        r.appendChild(lab);
+        r.appendChild(track);
+        r.appendChild(pct);
+        wrap.appendChild(r);
+      }
+      parent.appendChild(wrap);
+    }
+
+    function extractTurkBlocks(md) {
+      const blocks = [];
+      const re = /```(?:turk|dsl)?\s*\n([\s\S]*?)```/gi;
+      let m;
+      while ((m = re.exec(String(md || ""))) !== null) {
+        const code = (m[1] || "").trim();
+        if (code && /(?:veri_yukle|model_olustur|katman_ekle|egit\s*\()/i.test(code)) blocks.push(code);
+      }
+      return blocks;
+    }
+    function addBubble(who, text, opts = {}) {
+      const div = document.createElement("div");
+      div.className = `bubble ${who}` + (opts.err ? " err" : "");
+      const label = document.createElement("span");
+      label.className = "who";
+      label.textContent = who === "user" ? USER_LABEL : "ALPER";
+      div.appendChild(label);
+      if (who === "bot") {
+        const rich = document.createElement("div");
+        rich.className = "rich";
+        rich.innerHTML = renderMarkdownLite(text);
+        div.appendChild(rich);
+      } else {
+        div.appendChild(document.createTextNode(text));
+      }
+      if (opts.badges?.length) {
+        const wrap = document.createElement("div");
+        for (const b of opts.badges) {
+          const el = document.createElement("span");
+          el.className = "badge" + (b.kind ? ` ${b.kind}` : "");
+          el.textContent = b.text;
+          wrap.appendChild(el);
+        }
+        div.appendChild(wrap);
+      }
+      if (who === "bot" && !opts.interim) {
+        const probs = opts.probs || pendingSoftmax;
+        const resolved = opts.resolvedIntent || pendingResolvedIntent;
+        if (probs?.length) {
+          appendSoftmaxBars(div, probs, resolved);
+          pendingSoftmax = null;
+          pendingResolvedIntent = null;
+        }
+      }
+      if (opts.htmlExtra) {
+        const wrap = document.createElement("div");
+        wrap.style.marginTop = ".4rem";
+        wrap.innerHTML = opts.htmlExtra;
+        div.appendChild(wrap);
+      }
+      if (opts.countdownSec > 0) {
+        const holder = document.createElement("div");
+        holder.style.marginTop = ".35rem";
+        holder.appendChild(mountCountdown(opts.countdownSec));
+        div.appendChild(holder);
+      }
+      const trainCodes = opts.trainCode
+        ? [opts.trainCode]
+        : (who === "bot" ? extractTurkBlocks(text) : []);
+      if (trainCodes.length && ready) {
+        const wrap = document.createElement("div");
+        wrap.style.marginTop = ".35rem";
+        for (const code of trainCodes) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "train-dsl";
+          btn.textContent = "▶ Motoru Bu Kodla Eğit";
+          btn.addEventListener("click", async () => {
+            if (busy || !ready) return;
+            busy = true;
+            btn.disabled = true;
+            try {
+              const r = await trainEngineFromCode(code, "Motor · sohbet DSL");
+              addBubble("bot", `**Canlı eğitim tamam.**\n- Loss: \`${r.loss}\` · Acc: \`${r.acc}\`\n- Sağdaki Canlı Telemetri güncellendi.`, {
+                badges: [{ text: "tek tık eğit", kind: "ok" }],
+                chips: followUpChips("model_egit_xor"),
+              });
+              document.querySelector(".right-stack")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            } catch (e) {
+              addBubble("bot", String(e?.message || e), { err: true });
+            } finally {
+              busy = false;
+              btn.disabled = false;
+            }
+          });
+          wrap.appendChild(btn);
+        }
+        div.appendChild(wrap);
+      }
+      if (who === "bot" && opts.chips?.length) {
+        const chips = document.createElement("div");
+        chips.className = "chips";
+        for (const c of opts.chips) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "chip";
+          btn.textContent = c.label;
+          btn.addEventListener("click", () => handleCommand(c.command || c.label));
+          chips.appendChild(btn);
+        }
+        div.appendChild(chips);
+      }
+      chatEl.appendChild(div);
+      chatEl.scrollTop = chatEl.scrollHeight;
+    }
+    function displayName() {
+      return profile.name || GUEST_NAME;
+    }
+    function greetSuffix() {
+      return profile.name ? `, **${profile.name}**` : `, **${GUEST_NAME}**`;
+    }
+    function showWelcome() {
+      addBubble("bot",
+        `**Hoş geldiniz — ALPER v0.4**\n\nHarici LLM kullanmam; tarayıcıda yerli **\`turk\`** MLP + bilgi bankasıyım:\n` +
+        `- Niyet: TF-IDF → Softmax MLP · Bilgi: kosinüs benzerliği\n` +
+        `- Araçlar: not defteri · geri sayım · birim çevirici · Wikipedia\n` +
+        `- Motor: Rust → WASM\n\n` +
+        `Deneyin: «Kuantum bilgisayar nedir», «Not al: …», «10 saniye sayaç başlat».`,
+        {
+          chips: [
+            { label: "Kuantum bilgisayar nedir", command: "Kuantum bilgisayar nedir" },
+            { label: "Not al: Yarın modeli eğit", command: "Not al: Yarın modeli eğit" },
+            { label: "10 saniye sayaç başlat", command: "10 saniye sayaç başlat" },
+            { label: "16 gb kaç mb", command: "16 gb kaç mb" },
+          ],
+        }
+      );
+    }
+    function lowConfidenceTeachGuide(text, classified) {
+      const confPct = ((classified?.confidence || 0) * 100).toFixed(1);
+      addBubble("bot",
+        `Bu girdiyi henüz **güvenle bilmiyorum** (güven %${confPct}).\n\n` +
+        `Alttaki **Öğret & Yeniden Eğit** alanına cümleyi yazıp bir niyet seçin — yaklaşık **1 saniye**de beynime eklerim ` +
+        `ve \`localStorage\`’da kalır.\n\n` +
+        `Örnek: \`${text.slice(0, 48)}${text.length > 48 ? "…" : ""}\` → uygun niyet\n` +
+        `veya sohbette: \`Öğren: ${text.slice(0, 40)} -> kimlik_sohbet\``,
+        {
+          badges: [{ text: `düşük güven · %${confPct}` }],
+          chips: [
+            { label: "Sen kimsin?", command: "sen kimsin" },
+            { label: "Sistem durumu", command: "sistem durumu" },
+            { label: "ReLU nedir?", command: "relu nedir" },
+          ],
+        }
+      );
+      teachPhraseEl.value = text;
+      teachPhraseEl.focus();
+      teachPhraseEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    function updateChart(metrics, modeLabel) {
+      chartMode.textContent = modeLabel || "telemetri";
+      const labels = [], losses = [], accs = [];
+      for (const m of metrics || []) { labels.push(m.epoch); losses.push(m.loss); accs.push(m.accuracy); }
+      chart.data.labels = labels;
+      chart.data.datasets[0].data = losses;
+      chart.data.datasets[1].data = accs;
+      chart.update();
+      const last = metrics?.[metrics.length - 1];
+      if (last) {
+        document.getElementById("m-epoch").textContent = String(last.epoch);
+        document.getElementById("m-loss").textContent = Number(last.loss).toFixed(4);
+        document.getElementById("m-acc").textContent = `${(Number(last.accuracy) * 100).toFixed(1)}%`;
+      }
+    }
+
+    function setupInference(dim) {
+      const n = Number(dim) || 0;
+      inferInputsEl.innerHTML = "";
+      if (n <= 0) {
+        predictBtn.disabled = true; downloadBtn.disabled = true;
+        inferOutEl.className = "infer-out muted";
+        inferOutEl.textContent = "Motor eğitildikten sonra canlı tahmin.";
+        return;
+      }
+      for (let i = 0; i < n; i++) {
+        const label = document.createElement("label");
+        label.textContent = `x${i}`;
+        const input = document.createElement("input");
+        input.type = "number"; input.step = "any";
+        input.value = n === 2 ? (i === 0 ? "1" : "0") : "0";
+        label.appendChild(input); inferInputsEl.appendChild(label);
+      }
+      predictBtn.disabled = !engineRunner;
+      downloadBtn.disabled = !engineRunner;
+    }
+    function readInputs() {
+      return [...inferInputsEl.querySelectorAll("input")].map((el) => {
+        const v = Number(el.value); return Number.isFinite(v) ? v : 0;
+      });
+    }
+
+
+    function simpleHash(str) {
+      let h = 2166136261 >>> 0;
+      for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return (h >>> 0).toString(16);
+    }
+    function brainFingerprint() {
+      const st = datasetStats();
+      const taught = loadTaught();
+      const taughtSig = taught.map((e) => `${e.intent}:${e.phrase}`).join("|");
+      return simpleHash(`${ALPER_VERSION}|${INTENTS.join(",")}|${st.total}|${st.articles}|${taughtSig}`);
+    }
+    function loadBrainCache() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(BRAIN_CACHE_KEY) || "null");
+        if (!raw?.hash || !raw?.model_json || !Array.isArray(raw?.vocab)) return null;
+        if (raw.hash !== brainFingerprint()) return null;
+        if (raw.intentCount !== INTENTS.length) return null;
+        return raw;
+      } catch { return null; }
+    }
+    function saveBrainCache(payload) {
+      try {
+        localStorage.setItem(BRAIN_CACHE_KEY, JSON.stringify(payload));
+      } catch (e) {
+        console.warn("[ALPER] beyin önbelleği yazılamadı", e);
+      }
+    }
+    function clearBrainCache() {
+      try { localStorage.removeItem(BRAIN_CACHE_KEY); } catch (_) {}
+    }
+    function applyBrainReadyUi(meta) {
+      const taughtN = loadTaught().length;
+      const acc = ((meta.final_accuracy || 0) * 100).toFixed(1);
+      const cacheNote = meta.fromCache ? " · önbellekten" : ` · ${(meta.ms / 1000).toFixed(2)}s eğitim`;
+      brainMeta.textContent =
+        `Beyin v${ALPER_VERSION} · ${meta.sample_count || "?"} örn · %${acc}${cacheNote} · vocab=${vocab.length}` +
+        (taughtN ? ` · +${taughtN} öğretilen` : "");
+      summaryEl.textContent =
+        `ALPER MLP: girdi=${meta.input_dim} → 64 → 32 → ${meta.output_dim} (softmax)\n` +
+        `Adam lr≈0.035 · batch=${TRAIN_BATCH} · epochs=${TRAIN_EPOCHS}\n` +
+        `niyet=${INTENTS.length} · accuracy %${acc}${meta.fromCache ? " · CACHE HIT" : ` · eğitim ${(meta.ms / 1000).toFixed(2)}s`}\n` +
+        `makale=${Object.keys(ARTICLES).length} · hash=${brainFingerprint().slice(0, 8)} · harici LLM yok`;
+      setStatus(meta.fromCache ? `ALPER hazır (önbellek, %${acc})` : `ALPER hazır (%${acc}, ${(meta.ms / 1000).toFixed(2)}s)`, "ok");
+    }
+
+    async function restoreBrainFromCache() {
+      if (!AlperBeyin) return null;
+      const cached = loadBrainCache();
+      if (!cached) return null;
+      const t0 = performance.now();
+      brain = AlperBeyin.yukle_json(cached.model_json);
+      vocab = cached.vocab;
+      const ms = performance.now() - t0;
+      const meta = {
+        fromCache: true,
+        ms,
+        final_accuracy: cached.final_accuracy || 0,
+        sample_count: cached.sample_count,
+        input_dim: cached.input_dim || brain.girdi_boyutu(),
+        output_dim: cached.output_dim || brain.cikti_boyutu(),
+      };
+      if (cached.metrics?.length) updateChart(cached.metrics, "ALPER önbellek");
+      else {
+        document.getElementById("m-epoch").textContent = "cache";
+        document.getElementById("m-loss").textContent = "—";
+        document.getElementById("m-acc").textContent = `${((meta.final_accuracy || 0) * 100).toFixed(1)}%`;
+      }
+      applyBrainReadyUi(meta);
+      console.info("[ALPER] cache restore", ms.toFixed(1), "ms");
+      return meta;
+    }
+
+    async function trainAlperBrain(opts = {}) {
+      if (!AlperBeyin) throw new Error("AlperBeyin WASM yok");
+      const force = !!opts.force;
+      if (!force) {
+        const restored = await restoreBrainFromCache();
+        if (restored) return { ...restored, metrics: [], cached: true };
+      } else {
+        clearBrainCache();
+      }
+      const allDocs = allTrainingDocs();
+      vocab = buildVocabulary(allDocs);
+      const { x, y } = buildTrainingMatrices(vocab);
+      brain = new AlperBeyin(vocab.length, INTENTS.length);
+      const t0 = performance.now();
+      brainMeta.textContent = `Eğitiliyor… ${x.length} örnek · batch=${TRAIN_BATCH} · epoch=${TRAIN_EPOCHS}`;
+      setStatus("ALPER beyni eğitiliyor…");
+      const sonuc = brain.egit(JSON.stringify(x), JSON.stringify(y), TRAIN_EPOCHS, TRAIN_BATCH);
+      const ms = performance.now() - t0;
+      updateChart(sonuc.metrics || [], "ALPER v3 beyni");
+      let modelJson = null;
+      try { modelJson = brain.model_json(); } catch (e) { console.warn(e); }
+      if (modelJson) {
+        saveBrainCache({
+          hash: brainFingerprint(),
+          version: ALPER_VERSION,
+          intentCount: INTENTS.length,
+          vocab,
+          model_json: modelJson,
+          final_accuracy: sonuc.final_accuracy || 0,
+          sample_count: sonuc.sample_count,
+          input_dim: sonuc.input_dim,
+          output_dim: sonuc.output_dim,
+          metrics: (sonuc.metrics || []).filter((_, i, arr) => i % 10 === 0 || i === arr.length - 1),
+          savedAt: Date.now(),
+        });
+      }
+      applyBrainReadyUi({
+        fromCache: false,
+        ms,
+        final_accuracy: sonuc.final_accuracy || 0,
+        sample_count: sonuc.sample_count,
+        input_dim: sonuc.input_dim,
+        output_dim: sonuc.output_dim,
+      });
+      return sonuc;
+    }
+
+    function classifyIntent(text) {
+      if (!brain || !vocab.length) return null;
+      const { vector, oovRatio, tokenCount, knownCount } = vectorize(text, vocab);
+      const raw = brain.niyet_tahmin(JSON.stringify(vector));
+      const r = typeof raw === "string" ? JSON.parse(raw) : raw;
+      return {
+        intent: INTENTS[r.intent_index] || INTENTS[0],
+        confidence: r.confidence || 0,
+        probabilities: r.probabilities || [],
+        oovRatio, tokenCount, knownCount,
+      };
+    }
+
+    function cosineSim(a, b) {
+      let dot = 0, na = 0, nb = 0;
+      const n = Math.min(a.length, b.length);
+      for (let i = 0; i < n; i++) {
+        const x = a[i] || 0, y = b[i] || 0;
+        dot += x * y; na += x * x; nb += y * y;
+      }
+      if (na <= 0 || nb <= 0) return 0;
+      return dot / (Math.sqrt(na) * Math.sqrt(nb));
+    }
+    function kbDocText(art) {
+      return [art.title, art.category, ...(art.tags || []), art.body].join(" ");
+    }
+    async function loadKnowledgeBank() {
+      if (kbLoadPromise) return kbLoadPromise;
+      kbLoadPromise = (async () => {
+        try {
+          const res = await fetch(KB_URL.href, { cache: "force-cache" });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          kbArticles = Array.isArray(data.articles) ? data.articles : [];
+          const docs = kbArticles.map(kbDocText);
+          kbVocab = buildVocabulary(docs);
+          kbVectors = docs.map((d) => vectorize(d, kbVocab).vector);
+          kbReady = true;
+          const panel = document.getElementById("panel-sub");
+          if (panel) panel.textContent = `ALPER v0.4 · ${INTENTS.length} niyet · ${kbArticles.length} kart`;
+          return { ok: true, count: kbArticles.length };
+        } catch (e) {
+          kbReady = false;
+          console.warn("[ALPER] bilgi_bankasi yüklenemedi", e);
+          return { ok: false, error: e };
+        }
+      })();
+      return kbLoadPromise;
+    }
+    function searchKnowledgeBank(query, minScore = 0.12) {
+      if (!kbReady || !kbArticles.length) return null;
+      const qv = vectorize(query, kbVocab).vector;
+      let best = null;
+      for (let i = 0; i < kbArticles.length; i++) {
+        const score = cosineSim(qv, kbVectors[i]);
+        if (!best || score > best.score) best = { score, article: kbArticles[i] };
+      }
+      if (!best || best.score < minScore) {
+        // başlık/etiket alt dize yedek
+        const n = normalizeTr(query);
+        for (const art of kbArticles) {
+          const title = normalizeTr(art.title);
+          const tags = (art.tags || []).map(normalizeTr);
+          if (title && n.includes(title)) return { score: 0.95, article: art };
+          if (tags.some((t) => t.length > 2 && n.includes(t))) return { score: 0.85, article: art };
+        }
+        return null;
+      }
+      return best;
+    }
+    function formatKbArticle(hit) {
+      const a = hit.article;
+      return {
+        body:
+          `**${a.title}**\n` +
+          `- Kaynak: yerel bilgi bankası · \`${a.category}\`\n` +
+          `- Benzerlik: \`%${(hit.score * 100).toFixed(1)}\` (TF-IDF + kosinüs)\n\n` +
+          `${a.body}`,
+        followUps: a.followUps || [],
+        key: a.id,
+      };
+    }
+
+    async function wikipediaSearchTitles(query, limit = 5) {
+      const q = String(query || "").trim();
+      if (!q) return [];
+      const url =
+        "https://tr.wikipedia.org/w/api.php?action=query&list=search&utf8=&format=json&origin=*" +
+        `&srlimit=${limit}&srsearch=${encodeURIComponent(q)}`;
+      const data = await (await fetch(url)).json();
+      return (data?.query?.search || []).map((h) => ({
+        title: h.title,
+        snippet: String(h.snippet || "").replace(/<[^>]+>/g, ""),
+        pageid: h.pageid,
+      }));
+    }
+
+    async function fetchWikipediaSummary(rawQuery) {
+      const q = sanitizeWebQuery(rawQuery) || String(rawQuery || "").trim();
+      if (!q) return { ok: false, query: "", reason: "bos_sorgu" };
+      try {
+        // Önce Search API ile en yakın başlığı bul (samsung / dünya doğru makaleye gider)
+        const hits = await wikipediaSearchTitles(q, 5);
+        if (!hits.length) return { ok: false, query: q, reason: "arama_yok" };
+        const bestTitle = hits[0].title;
+        const url = "https://tr.wikipedia.org/api/rest_v1/page/summary/" +
+          encodeURIComponent(bestTitle.replace(/\s+/g, "_"));
+        const res = await fetch(url, { headers: { Accept: "application/json" } });
+        if (res.status === 404) return { ok: false, query: q, reason: "sayfa_yok", title: bestTitle };
+        if (!res.ok) return { ok: false, query: q, reason: `http_${res.status}` };
+        const data = await res.json();
+        if (data.type === "disambiguation") {
+          return {
+            ok: true, query: q, title: data.title,
+            extract: data.extract || hits[0].snippet || "Bu başlık bir anlam ayrımı sayfası. Daha spesifik bir terim deneyin.",
+            url: data.content_urls?.desktop?.page || `https://tr.wikipedia.org/wiki/${encodeURIComponent(data.title)}`,
+            disambiguation: true,
+            searchHits: hits,
+          };
+        }
+        if (!data.extract) return { ok: false, query: q, reason: "ozet_yok", title: bestTitle };
+        return {
+          ok: true, query: q, title: data.title || bestTitle,
+          extract: data.extract,
+          url: data.content_urls?.desktop?.page || `https://tr.wikipedia.org/wiki/${encodeURIComponent(data.title || bestTitle)}`,
+          thumbnail: data.thumbnail?.source || null,
+          searchHits: hits,
+        };
+      } catch (e) {
+        return { ok: false, query: q, reason: e?.message || "ag_hatasi" };
+      }
+    }
+
+    function loadNotes() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(NOTES_KEY) || "[]");
+        return Array.isArray(raw) ? raw : [];
+      } catch { return []; }
+    }
+    function saveNotes(list) {
+      localStorage.setItem(NOTES_KEY, JSON.stringify(list.slice(-100)));
+    }
+    function parseNoteCommand(text) {
+      const t = String(text || "").trim();
+      const n = normalizeTr(t);
+      if (/notlar[iı]?\s*(temizle|sil|sifirla|sıfırla|bosalt|boşalt)|defteri?\s*(temizle|sil|sifirla)|tum notlari sil/.test(n)) {
+        return { action: "clear" };
+      }
+      if (/notlar[iı]m[iı]?\s*(goster|göster|listele|getir|oku)|not defteri|kayitli not|not listesi|notlar neler|son notum|defterdekileri/.test(n)
+          || /^(notlar[iı]m|notlari goster|not göster)$/.test(n)) {
+        return { action: "list" };
+      }
+      let m = t.match(/^\s*(?:not\s*al|not\s*ekle|not\s*tut|not\s*kaydet|bunu\s*not\s*et|deftere\s*yaz)\s*[:：\-]?\s*(.+)$/i);
+      if (m) return { action: "add", body: m[1].trim() };
+      m = t.match(/^\s*not\s*[:：]\s*(.+)$/i);
+      if (m) return { action: "add", body: m[1].trim() };
+      if (/^(not al|not ekle|not tut)$/i.test(t.trim())) return { action: "help" };
+      return null;
+    }
+
+    function parseCountdownSeconds(text) {
+      const n = normalizeTr(text);
+      let m = n.match(/(\d+(?:[.,]\d+)?)\s*(saat)/);
+      if (m) return Math.round(Number(String(m[1]).replace(",", ".")) * 3600);
+      m = n.match(/(\d+(?:[.,]\d+)?)\s*(dakika|dk|min)/);
+      if (m) return Math.round(Number(String(m[1]).replace(",", ".")) * 60);
+      m = n.match(/(\d+(?:[.,]\d+)?)\s*(saniye|sn|sec|s)\b/);
+      if (m) return Math.round(Number(String(m[1]).replace(",", ".")));
+      m = n.match(/\b(\d+)\s*m\b/);
+      if (m) return Number(m[1]) * 60;
+      m = n.match(/countdown\s+(\d+)/);
+      if (m) return Number(m[1]);
+      if (/bir\s*dakika/.test(n)) return 60;
+      if (/iki\s*dakika/.test(n)) return 120;
+      if (/pomodoro/.test(n)) return 25 * 60;
+      return null;
+    }
+    function formatCd(sec) {
+      const s = Math.max(0, Math.ceil(sec));
+      const mm = String(Math.floor(s / 60)).padStart(2, "0");
+      const ss = String(s % 60).padStart(2, "0");
+      return `${mm}:${ss}`;
+    }
+    function playTimerBeep() {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = "sine";
+        o.frequency.value = 880;
+        g.gain.value = 0.0001;
+        o.connect(g); g.connect(ctx.destination);
+        const t0 = ctx.currentTime;
+        g.gain.exponentialRampToValueAtTime(0.18, t0 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.35);
+        o.start(t0); o.stop(t0 + 0.4);
+        setTimeout(() => ctx.close(), 600);
+      } catch (_) { /* sessiz fallback */ }
+    }
+    function mountCountdown(totalSec) {
+      const wrap = document.createElement("div");
+      wrap.className = "countdown";
+      wrap.innerHTML =
+        `<div class="cd-label">Geri sayım</div>` +
+        `<div class="cd-time">${formatCd(totalSec)}</div>` +
+        `<div class="cd-bar"><div class="cd-fill" style="width:100%"></div></div>`;
+      const timeEl = wrap.querySelector(".cd-time");
+      const fillEl = wrap.querySelector(".cd-fill");
+      const started = Date.now();
+      const totalMs = totalSec * 1000;
+      const tick = () => {
+        const left = Math.max(0, totalMs - (Date.now() - started));
+        const leftSec = left / 1000;
+        timeEl.textContent = formatCd(leftSec);
+        fillEl.style.width = `${(left / totalMs) * 100}%`;
+        if (left <= 0) {
+          wrap.classList.add("done");
+          timeEl.textContent = "00:00";
+          fillEl.style.width = "0%";
+          const done = document.createElement("div");
+          done.style.cssText = "font-size:.78rem;color:var(--ok);font-weight:600";
+          done.textContent = "Süre doldu!";
+          wrap.appendChild(done);
+          playTimerBeep();
+          return;
+        }
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+      return wrap;
+    }
+
+    const UNIT_TABLE = [
+      { re: /(\d+(?:[.,]\d+)?)\s*(gb|gib)\s*(kaç|kac|=|to)?\s*(mb|mib)?/i, from: "GB", to: "MB", f: (x) => x * 1024 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(tb|tib)\s*(kaç|kac|=|to)?\s*(gb|gib)?/i, from: "TB", to: "GB", f: (x) => x * 1024 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(mb|mib)\s*(kaç|kac|=|to)?\s*(kb|kib)?/i, from: "MB", to: "KB", f: (x) => x * 1024 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(kb|kib)\s*(kaç|kac|=|to)?\s*(byte|b\b)?/i, from: "KB", to: "B", f: (x) => x * 1024 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(gb|gib)\s*(kaç|kac)?\s*(byte)/i, from: "GB", to: "B", f: (x) => x * 1024 ** 3 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(km)\s*(kaç|kac|=|to)?\s*(mil|mile)/i, from: "km", to: "mil", f: (x) => x * 0.621371 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(mil|mile)\s*(kaç|kac|=|to)?\s*(km)/i, from: "mil", to: "km", f: (x) => x * 1.60934 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(m)\s*(kaç|kac)?\s*(km)/i, from: "m", to: "km", f: (x) => x / 1000 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(cm)\s*(kaç|kac|=|to)?\s*(inç|inc|inch)/i, from: "cm", to: "inç", f: (x) => x / 2.54 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(inç|inc|inch)\s*(kaç|kac|=|to)?\s*(cm)/i, from: "inç", to: "cm", f: (x) => x * 2.54 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(kg)\s*(kaç|kac|=|to)?\s*(pound|lb)/i, from: "kg", to: "lb", f: (x) => x * 2.20462 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(pound|lb)\s*(kaç|kac|=|to)?\s*(kg)/i, from: "lb", to: "kg", f: (x) => x / 2.20462 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(l|litre|liter)\s*(kaç|kac|=|to)?\s*(ml)/i, from: "L", to: "mL", f: (x) => x * 1000 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(°\s*)?(c|celcius|celsius|santigrat|derece)\s*(kaç|kac|=|to)?\s*(f|fahrenheit)?/i, from: "°C", to: "°F", f: (x) => x * 9 / 5 + 32 },
+      { re: /(\d+(?:[.,]\d+)?)\s*(°\s*)?(f|fahrenheit)\s*(kaç|kac|=|to)?\s*(c|celsius|santigrat)?/i, from: "°F", to: "°C", f: (x) => (x - 32) * 5 / 9 },
+    ];
+    function convertUnit(text) {
+      const t = String(text || "");
+      const n = normalizeTr(t);
+      // özel: "36.5 derece kaç fahrenheit"
+      if (/derece/.test(n) && /fahrenheit/.test(n)) {
+        const m = t.match(/(\d+(?:[.,]\d+)?)/);
+        if (m) {
+          const x = Number(m[1].replace(",", "."));
+          return { from: "°C", to: "°F", input: x, output: x * 9 / 5 + 32 };
+        }
+      }
+      if (/fahrenheit/.test(n) && /(celsius|santigrat|\bc\b)/.test(n)) {
+        const m = t.match(/(\d+(?:[.,]\d+)?)/);
+        if (m) {
+          const x = Number(m[1].replace(",", "."));
+          return { from: "°F", to: "°C", input: x, output: (x - 32) * 5 / 9 };
+        }
+      }
+      for (const row of UNIT_TABLE) {
+        const m = t.match(row.re) || n.match(row.re);
+        if (!m) continue;
+        const x = Number(String(m[1]).replace(",", "."));
+        if (!Number.isFinite(x)) continue;
+        return { from: row.from, to: row.to, input: x, output: row.f(x) };
+      }
+      return null;
+    }
+
+    function looksLikeQuestionOrTopic(text) {
+      const n = normalizeTr(text);
+      if (/[?]/.test(text)) return true;
+      return /\b(nedir|ne demek|kimdir|nasil|nasıl|hangi|nerede|ne zaman|hakkinda|hakkında|araştır|arastir|anlat|bilgi|acikla|açıkla)\b/.test(n);
+    }
+    function isPureGreeting(text) {
+      const n = normalizeTr(text);
+      return /^(selam|selamlar|merhaba|merhabalar|hey|hi|hello|gunaydin|iyi aksamlar|iyi gunler|iyi geceler)(\s+alper)?[!?.]*$/.test(n);
+    }
+    function shouldWebFallback(classified, text) {
+      if (!classified || classified.intent === "web_arastirma") return false;
+      if (classified.intent === "haber_gundem" || classified.intent === "doviz_kuru") return false;
+      if (isPureGreeting(text)) return false;
+      if (lookupArticle(text)) return false;
+      const lowConf = classified.confidence < CONFIDENCE_GATE;
+      const mostlyOov = classified.tokenCount > 0 && classified.oovRatio >= 0.55;
+      if ((lowConf || mostlyOov) && looksLikeQuestionOrTopic(text)) return true;
+      if (lowConf && mostlyOov && classified.tokenCount >= 2) return true;
+      return false;
+    }
+
+    /**
+     * Araştırma tetikleyicilerini Unicode-güvenli tam jeton sınırlarıyla temizle.
+     * JS `\b` ş/ı/ğ gibi harfleri "kelime dışı" saydığı için "araştırma"→"ştırma",
+     * "dünya" sonundan "ya" soymak gibi bozulmalara yol açıyordu — kullanılmaz.
+     */
+    function escapeRegExp(s) {
+      return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }
+    function stripWholeTokens(text, phrases) {
+      let q = String(text || "");
+      // Uzun ifadeler önce (web araştırma > araştırma > ara)
+      const ordered = [...phrases].sort((a, b) => b.length - a.length);
+      for (const phrase of ordered) {
+        const parts = phrase.trim().split(/\s+/).map(escapeRegExp);
+        if (!parts.length) continue;
+        const body = parts.join(String.raw`\s+`);
+        const re = new RegExp(String.raw`(^|[^\p{L}\p{N}_])${body}(?=[^\p{L}\p{N}_]|$)`, "giu");
+        q = q.replace(re, "$1 ");
+      }
+      return q;
+    }
+    function sanitizeWebQuery(text) {
+      let q = String(text || "");
+      q = stripWholeTokens(q, [
+        "web araştırma", "web arastirma", "web'de ara", "webde ara", "web ara",
+        "bilgi ver", "ne demek", "hakkında bilgi", "hakkinda bilgi",
+        "araştırma", "arastirma", "araştır", "arastir",
+        "nedir", "kimdir", "anlat", "açıkla", "acikla",
+        "hakkında", "hakkinda", "ansiklopedi",
+        "wikipedia'da", "wikipediada", "wikipedia",
+        "github'da", "githubda", "github",
+        "web'de", "webde",
+        "ara", "bul", "alper",
+      ]);
+      // Yalnızca kesme işaretli ekler (Samsung'ya) — kelime sonu -ya/-ye dokunulmaz
+      q = q.replace(/[''](yu|yü|yı|yi|ya|ye|nun|nün|nin|nın|dan|den|da|de|ta|te)(?=[^\p{L}\p{N}_]|$)/giu, "");
+      q = q.replace(/[:\-–?,!]/g, " ");
+      q = q.replace(/\s+/g, " ").trim();
+      return (q.length < 2 ? String(text || "").trim() : q).slice(0, 80);
+    }
+
+    function extractResearchQuery(text) { return sanitizeWebQuery(text); }
+
+    function parseCurrencyRequest(text) {
+      const n = normalizeTr(text);
+      let amount = 1;
+      const m = n.match(/(\d+(?:[.,]\d+)?)\s*(dolar|usd|euro|eur|sterlin|gbp|bitcoin|btc|ethereum|eth)?/);
+      if (m) amount = Number(String(m[1]).replace(",", "."));
+      if (!Number.isFinite(amount) || amount <= 0) amount = 1;
+      let focus = "ALL";
+      if (/\b(euro|eur)\b/.test(n)) focus = "EUR";
+      else if (/\b(dolar|usd)\b/.test(n)) focus = "USD";
+      else if (/\b(sterlin|gbp)\b/.test(n)) focus = "GBP";
+      else if (/\b(bitcoin|btc)\b/.test(n)) focus = "BTC";
+      else if (/\b(ethereum|eth)\b/.test(n)) focus = "ETH";
+      return { amount, focus };
+    }
+    async function fetchErApiRates(base) {
+      const url = `https://open.er-api.com/v6/latest/${encodeURIComponent(base)}`;
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 9000);
+      try {
+        const res = await fetch(url, { signal: ctrl.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (data?.result !== "success" || !data?.rates) {
+          throw new Error(data?.["error-type"] || "kur yanıtı geçersiz");
+        }
+        return data;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    async function fetchDoviz(text) {
+      const { amount, focus } = parseCurrencyRequest(text);
+      const lines = [];
+      const badges = [];
+      const wantFiat = focus === "ALL" || focus === "USD" || focus === "EUR" || focus === "GBP";
+      if (wantFiat) {
+        try {
+          const bases = focus === "ALL" ? ["USD", "EUR", "GBP"] : [focus];
+          const seen = new Set();
+          for (const base of bases) {
+            if (seen.has(base)) continue;
+            seen.add(base);
+            const data = await fetchErApiRates(base);
+            const tryRate = Number(data.rates?.TRY);
+            if (!Number.isFinite(tryRate)) continue;
+            lines.push(
+              `- **1 ${base}** = \`${tryRate.toFixed(4)} TRY\` → **${amount} ${base}** ≈ \`${(amount * tryRate).toFixed(2)} TRY\``
+            );
+            badges.push({ text: `${base}/TRY ${tryRate.toFixed(2)}`, kind: "ok" });
+            if (base === "USD" && Number.isFinite(Number(data.rates?.EUR))) {
+              lines.push(`- **1 USD** ≈ \`${Number(data.rates.EUR).toFixed(4)} EUR\``);
+            }
+            if (data.time_last_update_utc) {
+              lines.push(`- Güncelleme: \`${data.time_last_update_utc}\``);
+            }
+          }
+          if (!lines.length) throw new Error("TRY kuru alınamadı");
+          lines.push("- Kaynak: [open.er-api.com](https://open.er-api.com) (CORS, anahtarsız)");
+        } catch (e) {
+          const msg = e?.name === "AbortError" ? "zaman aşımı" : (e?.message || String(e));
+          lines.push(`- Döviz servisine şu an ulaşılamıyor (${msg}).`);
+          lines.push("- Lütfen biraz sonra tekrar deneyin veya «sistem durumu» ile Kokpit’i doğrulayın.");
+          badges.push({ text: "kur fallback", kind: "" });
+        }
+      }
+      if (focus === "BTC" || focus === "ETH" || /\bkripto|bitcoin|ethereum|btc|eth\b/.test(normalizeTr(text))) {
+        try {
+          const cg = await (await fetch("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=try,usd")).json();
+          if (cg.bitcoin?.try) {
+            lines.push(`- **1 BTC** ≈ \`${Number(cg.bitcoin.try).toLocaleString("tr-TR")} TRY\` (CoinGecko)`);
+            if (focus === "BTC" && amount !== 1) lines.push(`- **${amount} BTC** ≈ \`${(amount * cg.bitcoin.try).toLocaleString("tr-TR")} TRY\``);
+          }
+          if (cg.ethereum?.try) {
+            lines.push(`- **1 ETH** ≈ \`${Number(cg.ethereum.try).toLocaleString("tr-TR")} TRY\` (CoinGecko)`);
+          }
+        } catch (_) {
+          lines.push("- Kripto fiyatı alınamadı (CoinGecko).");
+        }
+      }
+      if (!lines.length) {
+        lines.push("- Uygun kur verisi bulunamadı. Örnek: «100 dolar kaç lira», «50 euro kaç tl», «sterlin».");
+      }
+      return {
+        body: `**Canlı döviz** (çarpan: **${amount}**, odak: \`${focus}\`)\n` + lines.join("\n"),
+        badges,
+      };
+    }
+
+    function newsTopicFromText(text) {
+      const n = normalizeTr(text);
+      if (/ekonomi|finans|borsa|dolar|enflasyon/.test(n)) return "ekonomi";
+      if (/teknoloji|yapay zeka|bilisim|yazilim|chip|ai/.test(n)) return "teknoloji";
+      if (/spor|futbol|basket/.test(n)) return "spor";
+      if (/bilim|uzay|saglik|sağlık/.test(n)) return "bilim";
+      if (/dunya|dünya|global|uluslararasi/.test(n)) return "dünya";
+      return "güncel olaylar";
+    }
+    async function fetchHaberler(text) {
+      const topic = newsTopicFromText(text);
+      const queries = [
+        topic,
+        `${topic} Türkiye`,
+        "güncel olaylar",
+      ];
+      const seen = new Set();
+      const items = [];
+      for (const q of queries) {
+        try {
+          const url = "https://tr.wikipedia.org/w/api.php?action=query&list=search&format=json&origin=*&srlimit=6&srsearch=" + encodeURIComponent(q);
+          const data = await (await fetch(url)).json();
+          for (const hit of data?.query?.search || []) {
+            const key = hit.pageid || hit.title;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            const title = hit.title;
+            const snippet = String(hit.snippet || "").replace(/<[^>]+>/g, "");
+            const href = "https://tr.wikipedia.org/wiki/" + encodeURIComponent(title.replace(/ /g, "_"));
+            items.push({ title, snippet, href });
+            if (items.length >= 8) break;
+          }
+        } catch (_) {}
+        if (items.length >= 8) break;
+      }
+      return { topic, items };
+    }
+    function headlinesHtml(items) {
+      if (!items?.length) return "<div style='color:#f07178'>Başlık bulunamadı.</div>";
+      return items.map((it) =>
+        `<a href="${safeUrl(it.href)}" target="_blank" rel="noopener" style="display:block;margin:.35rem 0;padding:.55rem .7rem;border:1px solid rgba(110,198,212,.25);border-radius:8px;background:rgba(110,198,212,.06);color:#d5e8ee;text-decoration:none">` +
+        `<strong style="color:#e8c478">${escapeHtml(it.title)}</strong>` +
+        `<div style="font-size:.78rem;color:#8b95a8;margin-top:.25rem">${escapeHtml(it.snippet)}</div></a>`
+      ).join("");
+    }
+
+
+    async function webAra(query) {
+      const q = sanitizeWebQuery(query);
+      const sources = [];
+      let summary = "";
+      try {
+        // Yerel bilgi bankası (temiz sorgu)
+        if (!kbReady) await loadKnowledgeBank();
+        const hit = q && searchKnowledgeBank(q, 0.12);
+        if (hit) {
+          const fmt = formatKbArticle(hit);
+          return {
+            query: q,
+            summary: fmt.body,
+            sources: [{ title: `Bilgi bankası: ${hit.article.title}`, url: "#" }],
+            fromKb: true,
+          };
+        }
+      } catch (_) {}
+      try {
+        const wiki = await fetchWikipediaSummary(q);
+        if (wiki.ok) {
+          summary = wiki.extract || "";
+          sources.push({ title: `Wikipedia: ${wiki.title}`, url: wiki.url });
+          for (const h of (wiki.searchHits || []).slice(0, 3)) {
+            sources.push({
+              title: `Wiki: ${h.title}`,
+              url: `https://tr.wikipedia.org/wiki/${encodeURIComponent(h.title.replace(/\s+/g, "_"))}`,
+            });
+          }
+        }
+      } catch (_) {}
+      try {
+        const ghUrl = "https://api.github.com/search/repositories?per_page=3&q=" + encodeURIComponent(q + " language:Rust OR language:Python");
+        const gh = await fetch(ghUrl, { headers: { Accept: "application/vnd.github+json" } });
+        if (gh.ok) {
+          const data = await gh.json();
+          for (const item of (data.items || []).slice(0, 3)) {
+            sources.push({ title: `GitHub: ${item.full_name} ★${item.stargazers_count}`, url: item.html_url });
+            if (!summary && item.description) summary = item.description;
+          }
+        }
+      } catch (_) {}
+      if (!summary) summary = `"${q}" için açık özet bulunamadı; kaynaklara bakın.`;
+      return { query: q, summary, sources };
+    }
+    function sourcesHtml(sources) {
+      if (!sources?.length) return "";
+      return sources.slice(0, 5).map((s) =>
+        `<div style="margin:.15rem 0"><a href="${safeUrl(s.url)}" target="_blank" rel="noopener" style="color:#6ec6d4">${escapeHtml(s.title)}</a></div>`
+      ).join("");
+    }
+
+    async function trainEngineFromCode(kod, label, preset = "custom") {
+      if (!TurkWasmRunner) throw new Error("WASM motoru henüz hazır değil.");
+      const code = String(kod || "").trim();
+      if (!code) throw new Error("Eğitilecek .turk kodu boş.");
+      engineRunner = null; setupInference(0);
+      const runner = new TurkWasmRunner();
+      const sonuc = runner.calistir_kod(code);
+      engineRunner = runner;
+      updateChart(sonuc.metrics || [], label);
+      summaryEl.textContent = sonuc.model_summary || "(özet yok)";
+      setupInference(sonuc.input_dim || runner.girdi_boyutu() || 2);
+      predictBtn.disabled = false;
+      downloadBtn.disabled = false;
+      const last = (sonuc.metrics || []).at(-1);
+      const metrics = {
+        loss: last ? last.loss.toFixed(4) : "?",
+        acc: last ? `${(last.accuracy * 100).toFixed(1)}%` : "?",
+        preset, label,
+      };
+      context.lastModelMetrics = metrics;
+      saveContext(context);
+      return metrics;
+    }
+    async function trainEngine(preset, label) {
+      const kod = ENGINE_PRESETS[preset];
+      if (!kod) throw new Error("preset yok: " + preset);
+      return trainEngineFromCode(kod, label, preset);
+    }
+    function enginePredict(features) {
+      if (!engineRunner) throw new Error("Önce motor modeli eğitin.");
+      const dim = engineRunner.girdi_boyutu() || features.length;
+      const feats = features.slice(0, dim);
+      while (feats.length < dim) feats.push(0);
+      [...inferInputsEl.querySelectorAll("input")].forEach((el, i) => { if (feats[i] != null) el.value = String(feats[i]); });
+      const raw = engineRunner.tahmin_et(JSON.stringify(feats));
+      const s = typeof raw === "string" ? JSON.parse(raw) : raw;
+      const outs = (s.outputs || []).map((v) => Number(v).toFixed(4)).join(", ");
+      const msg = `**${s.label}**\n- Girdi: \`[${feats.join(", ")}]\`\n- Çıktı: \`[${outs}]\``;
+      inferOutEl.className = "infer-out";
+      inferOutEl.textContent = `${s.label} · [${feats}] → [${outs}]`;
+      return msg;
+    }
+    function parsePredictFeatures(text) {
+      const nums = [...text.matchAll(/(-?\d+(?:[.,]\d+)?)/g)].map((m) => Number(String(m[1]).replace(",", ".")));
+      if (nums.length >= 2) return nums.slice(0, 2);
+      const n = normalizeTr(text);
+      if (n.includes("bir") && n.includes("sifir")) return [1, 0];
+      if (n.includes("sifir") && n.includes("bir")) return [0, 1];
+      if (n.includes("1 1") || n.includes("bir ve bir")) return [1, 1];
+      return [1, 0];
+    }
+
+    function formatNowTr() {
+      const now = new Date();
+      return {
+        tarih: new Intl.DateTimeFormat("tr-TR", { weekday: "long", year: "numeric", month: "long", day: "numeric" }).format(now),
+        saat: new Intl.DateTimeFormat("tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(now),
+        tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "yerel",
+      };
+    }
+    function safeEvalArithmetic(text) {
+      const original = String(text || "").trim();
+      let expr = original.toLocaleLowerCase("tr-TR")
+        .replace(/hesapla|kaç eder|kac eder|sonuç|sonuc|eşittir|esittir|matematik/gi, " ")
+        .replace(/karekökü?|karekok(u|ü)?/gi, "sqrt")
+        .replace(/×/g, "*").replace(/÷/g, "/")
+        .replace(/\barti\b|\bartı\b/g, "+").replace(/\beksi\b/g, "-")
+        .replace(/\bcarpi\b|\bçarpı\b|\bcarp\b|\bçarp\b/g, "*")
+        .replace(/\bbolu\b|\bbölü\b|\bbol\b|\bböl\b/g, "/")
+        .replace(/,/g, ".");
+
+      // Aktivasyon kısayolları: relu(-3), sigmoid(0), tanh(1)
+      const act = expr.match(/^\s*(relu|sigmoid|tanh|softplus)\s*\(\s*([-+]?\d+(?:\.\d+)?)\s*\)\s*$/i);
+      if (act) {
+        const fn = act[1].toLowerCase();
+        const x = Number(act[2]);
+        let value;
+        if (fn === "relu") value = Math.max(0, x);
+        else if (fn === "sigmoid") value = 1 / (1 + Math.exp(-x));
+        else if (fn === "tanh") value = Math.tanh(x);
+        else value = Math.log1p(Math.exp(x));
+        return { expr: `${fn}(${x})`, value, kind: "activation" };
+      }
+
+      expr = expr
+        .replace(/\brelu\s*\(\s*([-+]?\d+(?:\.\d+)?)\s*\)/gi, (_, x) => `Math.max(0,${x})`)
+        .replace(/\bsigmoid\s*\(\s*([-+]?\d+(?:\.\d+)?)\s*\)/gi, (_, x) => `(1/(1+Math.exp(-(${x}))))`)
+        .replace(/\btanh\s*\(\s*([-+]?\d+(?:\.\d+)?)\s*\)/gi, (_, x) => `Math.tanh(${x})`)
+        .replace(/\bsoftplus\s*\(\s*([-+]?\d+(?:\.\d+)?)\s*\)/gi, (_, x) => `Math.log1p(Math.exp(${x}))`);
+
+      expr = expr.replace(/[^0-9+\-*/().Mathmaxexptanhlog1p,\s]/gi, " ");
+      // yalnızca güvenli Math.* çağrılarına izin ver
+      expr = expr.replace(/sqrt\s*\(\s*([-+]?\d+(?:\.\d+)?)\s*\)/g, "Math.sqrt($1)");
+      expr = expr.replace(/\s+/g, "");
+      if (!expr || !/\d/.test(expr)) return null;
+      const cleaned = expr
+        .replace(/Math\.(?:sqrt|max|exp|tanh|log1p)\(/g, "")
+        .replace(/[+\-*/().,]/g, "");
+      if (!/^[0-9]*$/.test(cleaned)) return null;
+      try {
+        const val = Function(`"use strict"; return (${expr});`)();
+        if (typeof val !== "number" || !Number.isFinite(val)) return null;
+        return { expr: original.replace(/\s+/g, " "), value: val, kind: "arith" };
+      } catch { return null; }
+    }
+    function looksLikeDirectMath(text) {
+      const t = String(text || "").trim();
+      if (!t || t.length > 80) return false;
+      if (/^(relu|sigmoid|tanh|softplus)\s*\(\s*[-+]?\d/i.test(t)) return true;
+      if (/hesapla|kaç eder|karekök|karekok/i.test(t)) return true;
+      // saf ifade: 256 * 128, (3+5)/2, 2^8 değil — * / + -
+      return /^[\d\s+\-*/().]+$/.test(t) && /[+\-*/]/.test(t) && /\d/.test(t);
+    }
+
+    function extractUserName(text) {
+      const n = text.trim();
+      let m = n.match(/(?:benim\s+ad[ıi]m|ad[ıi]m|ismim|benim\s+ismim)\s+(?:ise?\s+)?([A-Za-zÇĞİÖŞÜçğıöşü]{2,24})/i);
+      if (m) return m[1];
+      m = n.match(/ben\s+([A-Za-zÇĞİÖŞÜçğıöşü]{2,24})(?:\s|$)/i);
+      if (m && !/^(bir|ben|sen|alper)$/i.test(m[1])) return m[1];
+      return null;
+    }
+    function extractRole(text) {
+      const n = normalizeTr(text);
+      if (n.includes("muhendis") || n.includes("mühendis")) return "mühendis";
+      if (n.includes("gelistirici") || n.includes("developer")) return "geliştirici";
+      if (n.includes("ogrenci") || n.includes("öğrenci")) return "öğrenci";
+      if (n.includes("data scientist") || n.includes("veri bilim")) return "veri bilimci";
+      return null;
+    }
+
+    function dslFor(text) {
+      const n = normalizeTr(text);
+      if (/binary|ikili|siniflandirici|sınıflandırıcı/.test(n)) return { kind: "binary", code: ENGINE_PRESETS.binary.trim() };
+      if (/custom|ozel|özel|katman/.test(n) && !/xor|derin|mlp|kume|küme/.test(n)) {
+        return { kind: "custom", code: ENGINE_PRESETS.custom.trim() };
+      }
+      if (/derin|mlp|kume|küme/.test(n)) return { kind: "mlp", code: ENGINE_PRESETS.mlp.trim() };
+      return { kind: "xor", code: ENGINE_PRESETS.xor.trim() };
+    }
+
+    function kavramExplain(text) {
+      const art = lookupArticle(text) || (context.lastConcept ? lookupArticle(context.lastConcept) : null);
+      if (art) {
+        context.lastConcept = art.key;
+        saveContext(context);
+        const tips = (art.followUps || []).map((f) => `- «${f}»`).join("\n");
+        return { body: `${art.body}\n\n**İsterseniz:**\n${tips}`, key: art.key, followUps: art.followUps || [] };
+      }
+      const kb = searchKnowledgeBank(text, 0.14);
+      if (kb) {
+        const fmt = formatKbArticle(kb);
+        context.lastConcept = fmt.key;
+        saveContext(context);
+        return { body: fmt.body, key: fmt.key, followUps: fmt.followUps };
+      }
+      return {
+        body: "**Yerel makalede birebir eşleşme yok.**\n- Bilgi bankası / Wikipedia köprüsü devreye girebilir\n- ReLU, Adam, Softmax, WASM… veya «kuantum bilgisayar nedir»",
+        key: null,
+        followUps: ["relu nedir", "kuantum bilgisayar nedir", "transformer nedir"],
+      };
+    }
+
+    async function answerKnowledgeQuestion(text, intent, confidence, badges) {
+      let chips = followUpChips(intent);
+      const cleanQ = sanitizeWebQuery(text);
+      // 1) Yerleşik ARTICLES (ham + temiz sorgu)
+      const local = lookupArticle(text) || (cleanQ ? lookupArticle(cleanQ) : null);
+      if (local) {
+        context.lastConcept = local.key;
+        saveContext(context);
+        chips = articleChips(local.followUps).concat(chips.slice(0, 1));
+        addBubble("bot", local.body + "\n\n_(Yerleşik Kokpit makalesi.)_", { badges, chips });
+        setDialogContext(intent, local.key, { lastConcept: local.key });
+        return;
+      }
+      // 2) Bilgi bankası TF-IDF + kosinüs — önce temizlenmiş sorgu
+      if (!kbReady) await loadKnowledgeBank();
+      const minScore = intent === "ansiklopedi_ara" || intent === "web_arastirma" ? 0.11 : 0.14;
+      const hit =
+        (cleanQ && searchKnowledgeBank(cleanQ, minScore)) ||
+        searchKnowledgeBank(text, minScore);
+      if (hit) {
+        const fmt = formatKbArticle(hit);
+        chips = articleChips(fmt.followUps).concat(chips.slice(0, 1));
+        addBubble("bot", fmt.body, { badges: [...badges, { text: hit.article.category, kind: "metric" }], chips });
+        setDialogContext(intent, fmt.key, { lastConcept: fmt.key });
+        return;
+      }
+      // 3) Wikipedia Search API → summary
+      addBubble("bot", `Yerel bankada yüksek eşleşme yok — Wikipedia aranıyor: «${cleanQ || text}»…`, { badges, interim: true });
+      const wiki = await fetchWikipediaSummary(cleanQ || text);
+      if (wiki.ok) {
+        addBubble("bot",
+          `**${wiki.title}**\n- Kaynak: [Türkçe Wikipedia](${wiki.url})\n` +
+          `${wiki.disambiguation ? "- _(Anlam ayrımı — daha spesifik sorun)_\n" : ""}\n` +
+          `${wiki.extract}`,
+          {
+            badges: [...badges, { text: "wikipedia", kind: "ok" }],
+            chips: [
+              { label: "Başka kavram", command: "transformer nedir" },
+              { label: "Yerel: ReLU", command: "relu nedir" },
+              ...chips.slice(0, 1),
+            ],
+          }
+        );
+        setDialogContext("ansiklopedi_ara", wiki.title);
+        return;
+      }
+      addBubble("bot",
+        `**Bulunamadı.**\n- Yerel banka + Wikipedia («${wiki.query || text}») sonuç vermedi.\n` +
+        `- Sebep: \`${wiki.reason || "?"}\`\n` +
+        `- Deneyin: daha kısa başlık, «relu nedir», «ownership nedir»\n` +
+        `- veya alttan **Öğret & Yeniden Eğit**`,
+        { badges, chips, err: true }
+      );
+      setDialogContext(intent, "kb_miss");
+    }
+
+    function articleChips(followUps) {
+      return (followUps || []).slice(0, 3).map((f) => ({ label: f, command: f }));
+    }
+
+    function followUpChips(intent) {
+      const map = {
+        selamlama: [{ label: "Nasılsın?", command: "nasılsın" }, { label: "Sen kimsin?", command: "sen kimsin" }, { label: "Saat kaç?", command: "saat kaç" }],
+        hal_hatir: [{ label: "Motive et", command: "motive et" }, { label: "XOR eğit", command: "xor modelini eğit" }],
+        vedalasma: [{ label: "Tekrar selam", command: "selam" }, { label: "Sistem", command: "sistem durumu" }],
+        tesekkur: [{ label: "Bir kavram", command: "relu nedir" }, { label: "DSL üret", command: "xor dsl yaz" }],
+        mizah_sohbet: [{ label: "Bir daha", command: "şaka yap" }, { label: "ReLU anlat", command: "relu'yu anlat" }],
+        kimlik_sohbet: [{ label: "Neler yapabilirsin?", command: "neler yapabilirsin" }, { label: "WASM açıkla", command: "wasm nedir" }],
+        kullanici_hafiza: [{ label: "Adımı söyle", command: "benim adım ne" }, { label: "Sistem durumu", command: "sistem durumu" }],
+        motivasyon_tavsiye: [{ label: "Başka tavsiye", command: "tavsiye ver" }, { label: "XOR eğit", command: "xor eğit" }],
+        saat_tarih: [{ label: "Tarih ne?", command: "bugün tarih ne" }, { label: "Hesapla 3+5", command: "hesapla 3+5" }],
+        hesaplama: [{ label: "Karekök 16", command: "karekök 16" }, { label: "12*7", command: "hesapla 12*7" }],
+        doviz_kuru: [{ label: "Dolar", command: "dolar kaç tl" }, { label: "100 USD", command: "100 dolar kaç lira" }, { label: "Euro", command: "euro ne kadar" }],
+        haber_gundem: [{ label: "Günün haberleri", command: "günün haberleri" }, { label: "Teknoloji", command: "teknoloji haberleri" }, { label: "Ekonomi", command: "ekonomi haberlerini getir" }],
+        model_egit_xor: [{ label: "Tahmin 1 0", command: "1 ve 0 için tahmin yap" }, { label: "DSL üret", command: "xor için turk dsl üret" }, { label: "Neden?", command: "neden" }],
+        model_egit_derin: [{ label: "Teşhis et", command: "eğitim teşhisi yap" }, { label: "Overfit çöz", command: "aşırı uyum nasıl çözülür" }, { label: "Detay", command: "detay ver" }],
+        kod_uretme_dsl: [{ label: "XOR eğit", command: "xor modelini eğit" }, { label: "Binary DSL", command: "binary classifier dsl" }, { label: "Custom DSL", command: "özel katman dsl üret" }],
+        hiperparametre_ayar: [{ label: "XOR eğit", command: "xor modelini eğit" }, { label: "Teşhis", command: "loss düşmüyor neden" }],
+        egitim_teshis: [{ label: "LR öner", command: "öğrenme oranı kaç olmalı" }, { label: "Overfit", command: "overfitting çözümü" }],
+        overfitting_cozum: [{ label: "Dropout anlat", command: "dropout nedir" }, { label: "Early stop", command: "early stopping nedir" }],
+        canli_tahmin: [{ label: "0 1 tahmin", command: "tahmin et 0 1" }, { label: "Modeli indir", command: "modeli json indir" }],
+        model_disa_aktar: [{ label: "XOR eğit", command: "xor eğit" }, { label: "Tahmin", command: "tahmin et 1 0" }],
+        web_arastirma: [{ label: "Daha anlat", command: "bunu açıkla" }, { label: "Yerel makale", command: "relu nedir" }],
+        kavram_aciklama: [{ label: "Daha aç", command: "bunu biraz daha aç" }, { label: "Örnek kod", command: "örnek kod ver" }, { label: "Dezavantaj", command: "peki dezavantajı ne?" }],
+        rust_mimari_soru: [{ label: "Borrowing", command: "borrowing nedir" }, { label: "Lifetimes", command: "lifetimes nedir" }, { label: "SIMD", command: "simd rust nasıl" }],
+        sistem_durumu: [{ label: "Yeniden eğit", command: "sistem durumu" }, { label: "f32/BLAS", command: "f32 mi f64 mı" }],
+        performans_f32_blas: [{ label: "SIMD", command: "simd rust nasıl" }, { label: "BLAS", command: "blas nedir turk" }],
+        takip_detay: [{ label: "Uygula", command: "bunu uygula" }, { label: "Örnek ver", command: "örnek kod ver" }, { label: "Araştır", command: "adam nedir araştır" }],
+        not_al: [{ label: "Notları göster", command: "notlarımı göster" }, { label: "Notları temizle", command: "notları temizle" }],
+        sayac_baslat: [{ label: "10 sn", command: "10 saniye sayaç başlat" }, { label: "1 dk", command: "1 dakika sayaç başlat" }],
+        ansiklopedi_ara: [{ label: "Kuantum bilgisayar", command: "kuantum bilgisayar nedir" }, { label: "Transformer nedir", command: "transformer nedir" }],
+        birim_cevir: [{ label: "16 GB→MB", command: "16 gb kaç mb" }, { label: "100 km→mil", command: "100 km kaç mil" }, { label: "36.5°C→°F", command: "36.5 derece kaç fahrenheit" }],
+      };
+      return map[intent] || [{ label: "Devam", command: "detay ver" }, { label: "Sistem", command: "sistem durumu" }];
+    }
+
+    function parseTeachCommand(text) {
+      const m = text.match(/^\s*(?:öğren|ogren)\s*:\s*(.+?)\s*(?:->|→|=>)\s*([a-zA-ZğüşıöçĞÜŞİÖÇ_]+)\s*$/i);
+      if (!m) return null;
+      const phrase = m[1].trim();
+      const intentRaw = normalizeTr(m[2]).replace(/\s+/g, "_");
+      const intent = INTENTS.find((i) => i === intentRaw || i.includes(intentRaw) || intentRaw.includes(i));
+      if (!phrase || !intent) return null;
+      return { phrase, intent };
+    }
+    async function teachExample(phrase, intent, announce = true) {
+      if (!INTENTS.includes(intent)) throw new Error(`Bilinmeyen niyet: ${intent}`);
+      const taught = loadTaught();
+      taught.push({ phrase: phrase.trim(), intent, t: Date.now() });
+      saveTaught(taught);
+      if (announce) addBubble("bot", `Öğrendim: «${phrase.trim()}» → \`${intent}\`\nBeyni yeniden eğitiyorum…`);
+      return trainAlperBrain({ force: true });
+    }
+
+    function setDialogContext(intent, topic, extra = {}) {
+      context.lastIntent = intent;
+      context.lastTopic = topic || intent;
+      if (extra.lastConcept) context.lastConcept = extra.lastConcept;
+      if (extra.lastModelMetrics) context.lastModelMetrics = extra.lastModelMetrics;
+      context.userProfile = { name: profile.name || null, role: profile.role || null };
+      Object.assign(context, extra);
+      saveContext(context);
+    }
+
+    function deepenConcept(text) {
+      const n = normalizeTr(text);
+      const key = context.lastConcept || context.lastTopic || "";
+      const art = lookupArticle(key) || lookupArticle(text);
+      if (/dezavantaj|kusur|sorun|risk/.test(n)) {
+        return `**${art?.title || key || "Konu"} — dezavantaj / risk**\n- Her yöntemin trade-off’u vardır (hız ↔ kesinlik, bias ↔ variance)\n- ${art ? "Makaledeki uyarıları pratikte ölçün (val loss, latency)." : "Somut kavram adı verin."}\n- İzleme: telemetri + küçük abülasyon\n- Takip: «avantajı ne» / «örnek kod ver»`;
+      }
+      if (/ornek kod|örnek kod|kod ver|script/.test(n)) {
+        const dsl = dslFor(key.includes("mlp") || key.includes("dropout") ? "derin mlp" : "xor");
+        return `**Örnek \`.turk\` (bağlam: \`${key || "xor"}\`)**\n\n\`\`\`turk\n${dsl.code}\n\`\`\``;
+      }
+      if (/avantaj|iyi yan/.test(n)) {
+        return `**Avantajlar** (\`${key || "genel"}\`)\n- Yerel WASM: API anahtarı yok\n- Hızlı iterasyon: Kokpit + playground\n- ${art ? art.title + " için makaledeki güçlü yönlere bakın" : "Kavram seçin"}\n- Bigram niyet ayrımı + kullanıcı hafızası`;
+      }
+      if (art) return art.body + "\n\n*(bağlam devamı — lastConcept=`" + art.key + "`)*";
+      return `**Takip derinleştirme**\n- Önceki konu: \`${context.lastTopic || "—"}\`\n- lastConcept: \`${context.lastConcept || "—"}\`\n- Daha net bir anahtar söyleyin (relu, ownership, blas…)`;
+    }
+
+    async function handleFollowUp(text, confidence, meta) {
+      const prev = context.lastIntent || "kavram_aciklama";
+      const topic = context.lastTopic || prev;
+      const n = normalizeTr(text);
+      let body = `**Takip:** önceki \`${topic}\`${context.lastConcept ? ` · kavram \`${context.lastConcept}\`` : ""}\n`;
+      if (n.includes("uygula")) {
+        if (prev === "kod_uretme_dsl" || String(topic).includes("xor")) {
+          return handleIntent("model_egit_xor", confidence, "xor modelini eğit", meta);
+        }
+        if (String(topic).includes("derin") || String(topic).includes("mlp") || String(topic).includes("binary")) {
+          return handleIntent("model_egit_derin", confidence, "derin mlp çalıştır", meta);
+        }
+        body += "- Uygulama için «XOR eğit», «Derin MLP» veya «modeli indir» deyin.";
+      } else if (/ac|aç|derin|detay|neden|nasil|nasıl|ornek|örnek|dezavantaj|avantaj|kod/.test(n)) {
+        body = deepenConcept(text);
+      } else if (context.lastModelMetrics) {
+        const m = context.lastModelMetrics;
+        body += `- Son motor: loss=\`${m.loss}\`, acc=\`${m.acc}\` (${m.label || m.preset})\n- Loss yüksekse lr düşürün; val kötüyse dropout/sabır.`;
+      } else if (prev === "kavram_aciklama" || prev === "rust_mimari_soru" || prev === "web_arastirma") {
+        body = deepenConcept(text);
+      } else {
+        body += `- «${topic}» için chip seçin veya kavram adı yazın.`;
+      }
+      const badges = [
+        { text: `[Niyet: takip_detay · Güven: %${(confidence * 100).toFixed(1)}]` },
+        { text: `önceki: ${prev}`, kind: "metric" },
+      ];
+      addBubble("bot", body, { badges, chips: followUpChips("takip_detay") });
+      setDialogContext("takip_detay", topic);
+    }
+
+    const MIZAH = [
+      "Neden dropout partiden erken ayrıldı? Çünkü bağlantıları koparmak istedi.",
+      "Adam optimizer bir caféde: «Hesabı momentumla bölelim.»",
+      "XOR kapısı terapide: «Bazen 1+1=0 oluyor, normal mi?» — «Sen nonlinear’sin.»",
+      "Overfitting’e sordular: «Geneller misin?» — «Hayır, ezberlerim.»",
+      "WASM yürüyüşe çıktı ama JavaScript’e «ben native’im» dedi.",
+    ];
+
+    async function handleIntent(intent, confidence, text, meta = {}) {
+      const oovNote = meta.oovRatio != null ? ` · OOV %${(meta.oovRatio * 100).toFixed(0)}` : "";
+      const fallbackNote = meta.webFallback ? " · web-düşüş" : "";
+      // Rozet güveni = Softmax vektöründeki aynı niyet indeksi (override sonrası senkron)
+      const intentIdx = INTENTS.indexOf(intent);
+      const probs = meta.probs || pendingSoftmax || [];
+      const syncedConf = (intentIdx >= 0 && probs[intentIdx] != null)
+        ? Number(probs[intentIdx]) || 0
+        : confidence;
+      pendingResolvedIntent = intent;
+      const badges = [
+        { text: `[Niyet: ${intent} · Güven: %${(syncedConf * 100).toFixed(1)}${oovNote}${fallbackNote}]` },
+      ];
+      memory.push({ role: "user", text, intent, confidence: syncedConf, t: Date.now() });
+      let chips = followUpChips(intent);
+      const greetName = greetSuffix();
+
+      if (intent === "selamlama") {
+        addBubble("bot", `Selam${greetName}!\n\nBen **ALPER v${ALPER_VERSION}** — \`alper_beyin.js\` + turk WASM.\n- **${INTENTS.length} niyet** · 1000+ örnek · ${Object.keys(ARTICLES).length}+ makale\n- Unigram+bigram TF-IDF → MLP \`64→32→${INTENTS.length}\`\n- Harici LLM yok — tamamen tarayıcı içi yerli ağ\n\nNasıl yardımcı olayım?`, { badges, chips });
+        setDialogContext(intent, "selamlama");
+      } else if (intent === "hal_hatir") {
+        addBubble("bot", `Teşekkürler${greetName} — yerel WASM, yorulmam.\n- Beyin: ${brain ? "eğitilmiş" : "yok"}\n- Motor: ${engineRunner ? "yüklü" : "bekliyor"}\n- Profil: **${displayName()}**\n\nSizin gününüz nasıl?`, { badges, chips });
+        setDialogContext(intent, "hal_hatir");
+      } else if (intent === "vedalasma") {
+        addBubble("bot", `Görüşürüz${greetName}.\n- Profiliniz \`localStorage\`’da duruyor\n- Döndüğünüzde kaldığınız kavramdan devam edebiliriz\n\nHoşça kalın.`, { badges, chips });
+        setDialogContext(intent, "veda");
+      } else if (intent === "tesekkur") {
+        addBubble("bot", `Rica ederim${greetName}.\n- İsterseniz bir kavramı derinleştirelim veya model eğitelim.\n- Chip’lerden devam edebilirsiniz.`, { badges, chips });
+        setDialogContext(intent, "tesekkur");
+      } else if (intent === "mizah_sohbet") {
+        const joke = MIZAH[Math.floor(Math.random() * MIZAH.length)];
+        addBubble("bot", `**Kısa espri**${greetName}\n\n${joke}\n\n_(Loss’unuz düşsün.)_`, { badges, chips });
+        setDialogContext(intent, "mizah");
+      } else if (intent === "kimlik_sohbet") {
+        const nKim = normalizeTr(text);
+        let body =
+          `**Ben ALPER v${ALPER_VERSION}.**\n` +
+          `- Üretici: **SphereX Labs**\n` +
+          `- Motor: Rust \`turk-ml-framework\` → **WASM**\n` +
+          `- Beyin: **TF-IDF** (uni+bi) → Sequential **MLP** · **${INTENTS.length} niyet**\n` +
+          `- Yerel makaleler: **${Object.keys(ARTICLES).length}+**\n` +
+          `- **Harici LLM / OpenAI / ChatGPT / Groq yok** — sıfır bulut çıkarım API’si`;
+        if (/chatgpt|gpt|openai|claude|gemini|llm mi|dis api|harici api|bulut model/.test(nKim)) {
+          body =
+            `**Hayır — ChatGPT / bulut LLM değilim.**\n\n` +
+            `ALPER, SphereX Labs’ın **yerli \`turk\`** çerçevesinde, tarayıcıda eğitilen bir **niyet sınıflandırıcısı**:\n` +
+            `- Girdi → TF-IDF vektörü → Sequential MLP → niyet etiketi\n` +
+            `- Ağırlıklar WASM’da; API anahtarı yok\n` +
+            `- Üretici metin modeli değilim; bilmediğim cümleyi alttan **öğretebilirsiniz**`;
+        } else if (/hangi model|model kullan|ne model|hangi ag|hangi ağ|hangi mimari/.test(nKim)) {
+          body =
+            `**Model:** yerli Sequential **MLP** + **TF-IDF** (unigram+bigram).\n` +
+            `- Katmanlar tipik: \`vocab → 64 → 32 → ${INTENTS.length}\` (Softmax/CE)\n` +
+            `- Çalıştırma: **Rust → WASM** (\`TurkWasmRunner\` / \`AlperBeyin\`)\n` +
+            `- Dış model ID’si yok; sürüm: **ALPER v${ALPER_VERSION}**`;
+        } else if (/nasil calisiyorsun|nasıl çalışıyorsun|beynin nasil|nasil egit|pipeline/.test(nKim)) {
+          body =
+            `**Nasıl çalışırım**\n` +
+            `1. Cümlenizi Türkçe tokenize ederim (stem + bigram)\n` +
+            `2. TF-IDF ile vektörlerim\n` +
+            `3. WASM MLP niyeti seçer (güven skoru)\n` +
+            `4. Niyete göre yerel yanıt / döviz / DSL / makale\n` +
+            `5. Düşük güvende sizi **Öğret & Yeniden Eğit** alanına yönlendiririm\n\n` +
+            `_Hiçbir mesaj dış LLM’e gitmez._`;
+        } else if (/rust|wasm|webassembly/.test(nKim)) {
+          body =
+            `**Rust / WASM nedir (benim için)?**\n` +
+            `- **Rust:** \`turk-ml-framework\` motorunun yazıldığı dil (güvenli, hızlı)\n` +
+            `- **WASM:** Aynı motorun tarayıcıda çalışması — native’e yakın hız, JS köprüsü\n` +
+            `- Kokpit sağ panel: \`.turk\` DSL → WASM eğitim → Canlı Telemetri\n` +
+            `- Sohbet beyni de aynı paket üzerinden \`AlperBeyin\` ile eğitilir`;
+        }
+        chips = [
+          { label: "ChatGPT mi?", command: "chatgpt mi bu" },
+          { label: "Nasıl çalışıyorsun?", command: "nasıl çalışıyorsun" },
+          { label: "Rust/WASM nedir?", command: "rust wasm nedir" },
+          ...chips.slice(0, 1),
+        ];
+        addBubble("bot", body, { badges, chips });
+        setDialogContext(intent, "kimlik");
+      } else if (intent === "kullanici_hafiza") {
+        const n = normalizeTr(text);
+        const askedOwnName = /benim_adim_ne|adimi_hatir|beni_tani|ben_kimim|profilimi|kayitli_ad/.test(tokenize(text).join("_")) ||
+          /benim ad[ıi]m ne|ad[ıi]m[ıi] hatir|beni tan[ıi]|ben kimim/.test(n);
+        const newName = extractUserName(text);
+        const role = extractRole(text);
+        if (newName) {
+          profile.name = newName.charAt(0).toLocaleUpperCase("tr-TR") + newName.slice(1);
+          if (role) profile.role = role;
+          profile.updatedAt = Date.now();
+          saveProfile(profile);
+          addBubble("bot", `Memnun oldum, **${profile.name}**!\n- Kayıt: \`alper_user_profile\`\n${role ? `- Rol: **${role}**\n` : ""}- Deneyin: «benim adım ne»`, { badges, chips });
+        } else if (askedOwnName || /hatir|tani|kimim|adim ne/.test(n)) {
+          if (profile.name) {
+            addBubble("bot", `Sizi **${profile.name}** olarak tanıyorum.${profile.role ? `\n- Rol: **${profile.role}**` : ""}`, { badges, chips });
+          } else {
+            addBubble("bot", `Henüz özel adınız yok — sizi **${GUEST_NAME}** olarak görüyorum.\n\nÖrnek: **«benim adım Kullanıcı»**`, { badges, chips });
+          }
+        } else {
+          addBubble("bot", `Profil:\n- Ad: **${displayName()}**\n- Rol: **${profile.role || "(yok)"}**`, { badges, chips });
+        }
+        setDialogContext(intent, "kullanici_hafiza");
+      } else if (intent === "motivasyon_tavsiye") {
+        addBubble("bot", `**Kısa motivasyon**${greetName}\n- Bugün tek net hedef seçin (ör. XOR %95+ veya bir kavram makalesi)\n- 25 dk odak + 5 dk telemetriye bak\n- Küçük commit > mükemmel plan\n- Takıldığınızda «teşhis et» veya «overfitting çözümü» deyin\n\n_SphereX ruhu: yerelde öğren, ölç, tekrarla._`, { badges, chips });
+        setDialogContext(intent, "motivasyon");
+      } else if (intent === "saat_tarih") {
+        const { tarih, saat, tz } = formatNowTr();
+        addBubble("bot", `**Yerel zaman** (\`${tz}\`)\n- Tarih: **${tarih}**\n- Saat: \`${saat}\``, { badges, chips });
+        setDialogContext(intent, "saat");
+      } else if (intent === "hesaplama") {
+        const calc = safeEvalArithmetic(text);
+        if (calc) {
+          const kindNote = calc.kind === "activation" ? "aktivasyon" : "aritmetik";
+          addBubble("bot", `**Hesap (${kindNote}):** \`${calc.value}\`\n- İfade: \`${calc.expr}\``, {
+            badges: [...badges, { text: `= ${Number(calc.value).toPrecision(6)}`, kind: "ok" }], chips,
+          });
+        } else {
+          addBubble("bot", "Aritmetik bulunamadı.\n- `256 * 128` · `hesapla 12*7+3`\n- `relu(-3)` · `sigmoid(0)` · `karekök 16`", { badges, chips, err: true });
+        }
+        setDialogContext(intent, "hesap");
+      } else if (intent === "model_egit_xor") {
+        addBubble("bot", "XOR motorunu eğitiyorum…", { badges, interim: true });
+        const r = await trainEngine("xor", "Motor · XOR");
+        badges.push({ text: `loss ${r.loss}`, kind: "metric" }, { text: `acc ${r.acc}`, kind: "ok" });
+        addBubble("bot", `**XOR tamam**${greetName}.\n- Loss: \`${r.loss}\` · Acc: \`${r.acc}\``, { badges, chips });
+        setDialogContext(intent, "xor", { lastModelMetrics: r });
+      } else if (intent === "model_egit_derin") {
+        addBubble("bot", "Derin MLP eğitimi…", { badges, interim: true });
+        const r = await trainEngine("mlp", "Motor · Derin MLP");
+        badges.push({ text: `loss ${r.loss}`, kind: "metric" }, { text: `acc ${r.acc}`, kind: "ok" });
+        addBubble("bot", `**Derin MLP tamam.**\n- Loss: \`${r.loss}\` · Acc: \`${r.acc}\`\n- Val + erken durdurma aktif`, { badges, chips });
+        setDialogContext(intent, "derin_mlp", { lastModelMetrics: r });
+      } else if (intent === "kod_uretme_dsl") {
+        const { kind, code } = dslFor(text);
+        addBubble("bot", `**Üretilen \`.turk\` DSL** (\`${kind}\`):\n\n\`\`\`turk\n${code}\n\`\`\`\n\nAlttaki **▶ Motoru Bu Kodla Eğit** ile sağ paneli anında güncelleyin.`, {
+          badges, chips, trainCode: code,
+        });
+        setDialogContext(intent, "dsl_" + kind);
+      } else if (intent === "hiperparametre_ayar") {
+        addBubble("bot", `**Hiperparametreler**\n- XOR: Adam \`lr=0.05\`, MSE, batch=4, ~120 epoch\n- Derin MLP: Adam \`lr=0.03\`, batch=4, sabır=25\n- **ALPER v3 beyin:** Adam \`lr=0.035\`, batch=**16**, epoch=**110**, CE+Softmax\n- Loss salınıyorsa lr’yi yarıya indirin`, { badges, chips });
+        setDialogContext(intent, "hiperparametre");
+      } else if (intent === "egitim_teshis") {
+        const m = context.lastModelMetrics;
+        addBubble("bot", `**Eğitim teşhisi**\n- Loss↓ yoksa: lr 0.01–0.05, batch küçült\n- Val↑ train↓: overfitting → dropout / sabır\n- Acc~%50: etiket/özellik\n${m ? `- Son motor: loss=\`${m.loss}\` acc=\`${m.acc}\`` : "- Motor metrik yok — önce eğitin"}`, { badges, chips });
+        setDialogContext(intent, "teshis");
+      } else if (intent === "overfitting_cozum") {
+        const art = lookupArticle("overfitting");
+        addBubble("bot", (art ? art.body + "\n\n" : "") + `**Pratik checklist**\n- Dropout 0.1–0.3\n- Early stopping (sabır)\n- Model sadeleştir / veri artır\n- Weight decay düşün\n- Val split izle`, { badges, chips });
+        setDialogContext(intent, "overfitting", { lastConcept: "overfitting" });
+      } else if (intent === "canli_tahmin") {
+        try {
+          addBubble("bot", enginePredict(parsePredictFeatures(text)), { badges, chips });
+        } catch (e) {
+          addBubble("bot", String(e.message || e), { badges, chips, err: true });
+        }
+        setDialogContext(intent, "tahmin");
+      } else if (intent === "model_disa_aktar") {
+        try {
+          if (!engineRunner) throw new Error("Önce bir motor modeli eğitin, sonra indirin.");
+          const json = engineRunner.model_json();
+          const blob = new Blob([json], { type: "application/json" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a"); a.href = url; a.download = "turk_model.json"; a.click();
+          URL.revokeObjectURL(url);
+          addBubble("bot", "**Model dışa aktarıldı:** `turk_model.json` indirildi.", { badges, chips });
+        } catch (e) {
+          addBubble("bot", String(e.message || e), { badges, chips, err: true });
+        }
+        setDialogContext(intent, "export");
+      } else if (intent === "doviz_kuru") {
+        addBubble("bot", "Canlı kurlar alınıyor (open.er-api.com)…", { badges, interim: true });
+        const res = await fetchDoviz(text);
+        addBubble("bot", res.body, { badges: [...badges, ...(res.badges || [])], chips });
+        setDialogContext(intent, "doviz");
+      } else if (intent === "haber_gundem") {
+        addBubble("bot", "Gündem başlıkları taranıyor (tr.wikipedia)…", { badges, interim: true });
+        const res = await fetchHaberler(text);
+        addBubble("bot", `**Gündem / haberler** · konu: \`${res.topic}\`
+- Kaynak: Wikipedia TR arama
+- Tıklanabilir başlıklar aşağıda`, {
+          badges, chips, htmlExtra: headlinesHtml(res.items),
+        });
+        setDialogContext(intent, res.topic);
+      } else if (intent === "web_arastirma") {
+        // Prefer local articles when query looks like "<konu> nedir/anlat"
+        const local = lookupArticle(text);
+        if (local && !/github|wikipedia|web/.test(normalizeTr(text))) {
+          context.lastConcept = local.key;
+          chips = articleChips(local.followUps).concat(chips.slice(0, 1));
+          addBubble("bot", local.body + "\n\n_(Yerel makale — web’e düşülmedi.)_", { badges, chips });
+          setDialogContext("kavram_aciklama", local.key, { lastConcept: local.key });
+        } else {
+          addBubble("bot", "Açık web taraniyor (`webAra`)…", { badges, interim: true });
+          const res = await webAra(text);
+          addBubble("bot", `**Araştırma:** «${res.query}»\n\n${res.summary}`, { badges, chips, htmlExtra: sourcesHtml(res.sources) });
+          setDialogContext(intent, res.query);
+        }
+      } else if (intent === "kavram_aciklama" || intent === "rust_mimari_soru" || intent === "ansiklopedi_ara") {
+        await answerKnowledgeQuestion(text, intent, confidence, badges);
+      } else if (intent === "not_al") {
+        const cmd = parseNoteCommand(text) || { action: "help" };
+        if (cmd.action === "clear") {
+          const n = loadNotes().length;
+          saveNotes([]);
+          addBubble("bot", `Not defteri temizlendi (**${n}** kayıt silindi).`, { badges, chips });
+        } else if (cmd.action === "list") {
+          const notes = loadNotes();
+          if (!notes.length) {
+            addBubble("bot", "Henüz not yok.\n\nÖrnek: **«Not al: Yarın modeli eğit»**", { badges, chips });
+          } else {
+            const lines = notes.slice().reverse().map((nt, i) =>
+              `${i + 1}. \`${nt.at}\` — ${nt.body}`
+            ).join("\n");
+            addBubble("bot", `**Not defteri** (${notes.length})\n${lines}`, { badges, chips });
+          }
+        } else if (cmd.action === "add" && cmd.body) {
+          const notes = loadNotes();
+          const at = new Intl.DateTimeFormat("tr-TR", {
+            dateStyle: "short", timeStyle: "medium",
+          }).format(new Date());
+          notes.push({ body: cmd.body, at, t: Date.now() });
+          saveNotes(notes);
+          addBubble("bot", `Not kaydedildi (\`${NOTES_KEY}\`):\n- **${cmd.body}**\n- ${at}`, { badges, chips });
+        } else {
+          addBubble("bot", "**Not defteri**\n- `Not al: …`\n- `notlarımı göster`\n- `notları temizle`", { badges, chips });
+        }
+        setDialogContext("not_al", "not");
+      } else if (intent === "sayac_baslat") {
+        const sec = parseCountdownSeconds(text) || 30;
+        const clamped = Math.min(Math.max(sec, 1), 60 * 60 * 3);
+        addBubble("bot", `**Geri sayım:** **${clamped} sn**\n- Süre dolunca bip + görsel uyarı`, {
+          badges, chips, countdownSec: clamped,
+        });
+        setDialogContext("sayac_baslat", "sayac");
+      } else if (intent === "birim_cevir") {
+        const conv = convertUnit(text);
+        if (conv) {
+          const out = Number.isInteger(conv.output) ? String(conv.output) : conv.output.toFixed(4).replace(/\.?0+$/, "");
+          addBubble("bot", `**Birim dönüşümü**\n- **${conv.input} ${conv.from}** ≈ **${out} ${conv.to}**`, {
+            badges: [...badges, { text: `${conv.from}→${conv.to}`, kind: "ok" }], chips,
+          });
+        } else {
+          addBubble("bot", "Dönüşüm çıkarılamadı.\n- `16 gb kaç mb` · `100 km kaç mil`\n- `36.5 derece kaç fahrenheit`", { badges, chips, err: true });
+        }
+        setDialogContext("birim_cevir", "birim");
+      } else if (intent === "sistem_durumu") {
+        const st = datasetStats();
+        const taughtN = loadTaught().length;
+        const notesN = loadNotes().length;
+        addBubble("bot", `**Sistem raporu**${greetName}\n- WASM: ${ready ? "hazır" : "yok"}\n- ALPER v${ALPER_VERSION}: ${brain ? "eğitilmiş" : "yok"} (vocab=${vocab.length})\n- Niyet: **${st.intents}** · Örnek: **${st.total}** · Yerel makale: **${st.articles}**\n- Bilgi bankası: **${kbReady ? kbArticles.length : "yükleniyor…"}** kart\n- Öğretilen: **${taughtN}** · Notlar: **${notesN}**\n- Motor: ${engineRunner ? `var (girdi=${engineRunner.girdi_boyutu()})` : "yok"}\n- Profil: **${displayName()}**${profile.role ? ` · ${profile.role}` : ""}\n- lastIntent: \`${context.lastIntent || "—"}\` · lastConcept: \`${context.lastConcept || "—"}\`\n- Harici LLM: **yok**`, { badges, chips });
+        setDialogContext(intent, "sistem");
+      } else if (intent === "performans_f32_blas") {
+        const a = lookupArticle("f32_f64") || lookupArticle("blas");
+        addBubble("bot", (a ? a.body + "\n\n" : "") + `**Kokpit ipucu**\n- Beyin eğitimi: batch=16, ~110 epoch → hedef <1.5s\n- Release + f32 + BLAS/SIMD büyük matmul’da fark eder\n- Vocab/özellik boyutunu şişirmeyin`, { badges, chips });
+        setDialogContext(intent, "performans", { lastConcept: a?.key || "blas" });
+      } else if (intent === "takip_detay") {
+        await handleFollowUp(text, confidence, meta);
+      } else {
+        addBubble("bot", "Niyeti işleyemedim.", { badges, chips, err: true });
+      }
+      memory.push({ role: "alper", intent, t: Date.now() });
+      saveMemory();
+    }
+
+    async function handleCommand(text) {
+      const cmd = (text || "").trim();
+      if (!cmd || busy) return;
+      addBubble("user", cmd);
+      cmdEl.value = "";
+      pendingSoftmax = null;
+      pendingResolvedIntent = null;
+
+      const teach = parseTeachCommand(cmd);
+      if (teach) {
+        busy = true; sendBtn.disabled = true; teachBtn.disabled = true;
+        try {
+          const s = await teachExample(teach.phrase, teach.intent, true);
+          addBubble("bot", `Canlı öğrenme tamam. Doğruluk **%${((s.final_accuracy || 0) * 100).toFixed(1)}**.`);
+        } catch (e) { addBubble("bot", String(e?.message || e), { err: true }); }
+        finally { busy = false; sendBtn.disabled = false; teachBtn.disabled = !ready; }
+        return;
+      }
+
+      // Sohbet içi hızlı hesap: 256*128, relu(-3), sigmoid(0)…
+      if (looksLikeDirectMath(cmd)) {
+        const calc = safeEvalArithmetic(cmd);
+        if (calc) {
+          const kindNote = calc.kind === "activation" ? "aktivasyon" : "aritmetik";
+          addBubble("bot", `**Hızlı hesap (${kindNote}):** \`${calc.value}\`\n- İfade: \`${calc.expr}\``, {
+            badges: [{ text: `= ${Number(calc.value).toPrecision(6)}`, kind: "ok" }],
+            chips: followUpChips("hesaplama"),
+          });
+          setDialogContext("hesaplama", "hesap");
+          return;
+        }
+      }
+
+      // Araç kısayolları (niyet beyninden önce)
+      const noteCmd = parseNoteCommand(cmd);
+      if (noteCmd) {
+        busy = true; sendBtn.disabled = true;
+        try {
+          await handleIntent("not_al", 0.99, cmd, {});
+        } catch (e) { addBubble("bot", String(e?.message || e), { err: true }); }
+        finally { busy = false; sendBtn.disabled = false; }
+        return;
+      }
+      if (/\b(sayaç|sayac|geri say[iı]m|timer|countdown|zamanlay[iı]c[iı]|pomodoro)\b/i.test(normalizeTr(cmd))) {
+        busy = true; sendBtn.disabled = true;
+        try { await handleIntent("sayac_baslat", 0.99, cmd, {}); }
+        catch (e) { addBubble("bot", String(e?.message || e), { err: true }); }
+        finally { busy = false; sendBtn.disabled = false; }
+        return;
+      }
+      if (convertUnit(cmd) && /\b(gb|mb|kb|tb|km|mil|mile|fahrenheit|santigrat|celsius|inç|inch|pound|kg|litre|byte|derece)\b/i.test(cmd)) {
+        busy = true; sendBtn.disabled = true;
+        try { await handleIntent("birim_cevir", 0.99, cmd, {}); }
+        catch (e) { addBubble("bot", String(e?.message || e), { err: true }); }
+        finally { busy = false; sendBtn.disabled = false; }
+        return;
+      }
+
+      const n = normalizeTr(cmd);
+      const toksJoined = tokenize(cmd).join(" ");
+      let classified = classifyIntent(cmd);
+      if (!classified) { addBubble("bot", "Önce ALPER beynini eğitin.", { err: true }); return; }
+      pendingSoftmax = classified.probabilities || null;
+      pendingResolvedIntent = classified.intent;
+
+      if (/\bbenim ad[ıi]m ne\b/.test(n) || toksJoined.includes("benim_adim_ne")) {
+        classified = { ...classified, intent: "kullanici_hafiza", confidence: Math.max(classified.confidence, 0.9) };
+      } else if (
+        /\bsenin ad[ıi]n ne\b/.test(n) || toksJoined.includes("senin_adin_ne") ||
+        /\b(sen kimsin|kimsin sen|chatgpt|hangi modeli|nasil calisiyorsun|nasıl çalışıyorsun|llm kullan|openai|groq|harici api)\b/.test(n) ||
+        /\b(rust\s*wasm|wasm nedir|webassembly)\b/.test(n)
+      ) {
+        classified = { ...classified, intent: "kimlik_sohbet", confidence: Math.max(classified.confidence, 0.92) };
+      } else if (/^(neden|detay|acikla|açıkla|peki|nasil|nasıl|devam|uygula|dezavantaj|ornek|örnek)\b/.test(n) || classified.intent === "takip_detay") {
+        if (context.lastIntent && classified.confidence < 0.85) {
+          classified = { ...classified, intent: "takip_detay", confidence: Math.max(classified.confidence, 0.8) };
+        }
+      }
+
+      // Güçlü anahtar kelime yönlendirmeleri (gündem ≠ sistem_durumu, kur ≠ hesap)
+      if (/\b(haber|gundem|gündem|manset|manşet|son dakika|gelismeler|gelişmeler)\b/.test(n) ||
+          /gunun haber|bugunun haber|bu gunun|ekonomi haber|teknoloji haber/.test(n)) {
+        classified = { ...classified, intent: "haber_gundem", confidence: Math.max(classified.confidence, 0.92) };
+      } else if (/\b(dolar|euro|doviz|döviz|kur|usd|eur|sterlin|bitcoin|btc|ethereum)\b/.test(n) &&
+                 !/egit|model|dsl|relu|nedir anlat/.test(n)) {
+        classified = { ...classified, intent: "doviz_kuru", confidence: Math.max(classified.confidence, 0.9) };
+      }
+
+      // Local articles first for "<konu> nedir|anlat|açıkla"
+      const localArt = lookupArticle(cmd);
+      const conceptAsk = /\b(nedir|ne demek|kimdir|anlat|acikla|açıkla|tarif|hakkinda bilgi|hakkında bilgi|bilgi ver)\b/.test(n);
+      let webFallback = false;
+      if (localArt && conceptAsk) {
+        classified = { ...classified, intent: /ownership|borrow|lifetime|simd|cargo|rust|bindgen/.test(n) ? "rust_mimari_soru" : "kavram_aciklama", confidence: Math.max(classified.confidence, 0.88) };
+      } else if (conceptAsk || /\b(ansiklopedi|wikipedia)\b/.test(n)) {
+        // Genel ansiklopedi / bilgi bankası (wiki köprüsü dahil)
+        if (!n.includes("github") && classified.intent !== "web_arastirma") {
+          classified = {
+            ...classified,
+            intent: /ownership|borrow|lifetime|simd|cargo|rust|bindgen|wasm/.test(n) ? "rust_mimari_soru" : "ansiklopedi_ara",
+            confidence: Math.max(classified.confidence, 0.86),
+          };
+        }
+      } else if (n.includes("arastir") || n.includes("github")) {
+        if (classified.intent !== "kavram_aciklama" && classified.intent !== "rust_mimari_soru" && classified.intent !== "ansiklopedi_ara") {
+          classified = { ...classified, intent: "web_arastirma", confidence: Math.max(classified.confidence, 0.75) };
+        }
+      } else if (shouldWebFallback(classified, cmd)) {
+        webFallback = true;
+        classified = { ...classified, intent: "web_arastirma" };
+      }
+
+      // Softmax 1. bar = nihai niyet (override’lardan sonra)
+      pendingResolvedIntent = classified.intent;
+
+      const safeIntents = new Set([
+        "selamlama", "hal_hatir", "vedalasma", "tesekkur", "mizah_sohbet", "kimlik_sohbet",
+        "kullanici_hafiza", "saat_tarih", "hesaplama", "doviz_kuru", "haber_gundem",
+        "sistem_durumu", "web_arastirma", "kavram_aciklama", "rust_mimari_soru", "takip_detay",
+        "not_al", "sayac_baslat", "ansiklopedi_ara", "birim_cevir",
+      ]);
+      const mostlyOov = classified.tokenCount > 0 && classified.oovRatio >= 0.55;
+      if (
+        !webFallback &&
+        classified.confidence < CONFIDENCE_GATE &&
+        !safeIntents.has(classified.intent) &&
+        !isPureGreeting(cmd) &&
+        !localArt &&
+        (mostlyOov || classified.confidence < 0.55)
+      ) {
+        lowConfidenceTeachGuide(cmd, classified);
+        pendingSoftmax = null;
+        pendingResolvedIntent = null;
+        return;
+      }
+      if (
+        !webFallback &&
+        classified.confidence < 0.45 &&
+        !isPureGreeting(cmd) &&
+        !localArt &&
+        classified.intent !== "web_arastirma" &&
+        classified.intent !== "doviz_kuru" &&
+        classified.intent !== "haber_gundem" &&
+        classified.intent !== "kimlik_sohbet"
+      ) {
+        lowConfidenceTeachGuide(cmd, classified);
+        pendingSoftmax = null;
+        pendingResolvedIntent = null;
+        return;
+      }
+
+      busy = true; sendBtn.disabled = true;
+      try {
+        await handleIntent(classified.intent, classified.confidence, cmd, {
+          oovRatio: classified.oovRatio, webFallback,
+          probs: classified.probabilities,
+        });
+      } catch (e) {
+        addBubble("bot", String(e?.message || e), { err: true });
+        setStatus("Hata", "err");
+      } finally {
+        busy = false; sendBtn.disabled = false;
+        pendingSoftmax = null;
+        pendingResolvedIntent = null;
+      }
+    }
+
+    HINTS.forEach((h) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "hint"; b.textContent = h;
+      b.addEventListener("click", () => handleCommand(h));
+      hintsEl.appendChild(b);
+    });
+    sendBtn.addEventListener("click", () => handleCommand(cmdEl.value));
+    cmdEl.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); handleCommand(cmdEl.value); } });
+    retrainBtn.addEventListener("click", async () => {
+      if (busy) return;
+      busy = true; retrainBtn.disabled = true; teachBtn.disabled = true;
+      try {
+        addBubble("bot", `ALPER v${ALPER_VERSION} yeniden eğitiliyor (batch=${TRAIN_BATCH}, epoch=${TRAIN_EPOCHS})…`);
+        const s = await trainAlperBrain({ force: true });
+        addBubble("bot", `Yeniden eğitim tamam. Doğruluk **%${((s.final_accuracy || 0) * 100).toFixed(1)}**.`);
+      } catch (e) { addBubble("bot", String(e?.message || e), { err: true }); }
+      finally { busy = false; retrainBtn.disabled = false; teachBtn.disabled = !ready; }
+    });
+    teachBtn.addEventListener("click", async () => {
+      if (busy || !ready) return;
+      const phrase = (teachPhraseEl.value || "").trim();
+      const intent = teachIntentEl.value;
+      if (!phrase) { addBubble("bot", "Öğretmek için cümle yazın.", { err: true }); return; }
+      busy = true; teachBtn.disabled = true; retrainBtn.disabled = true;
+      try {
+        const s = await teachExample(phrase, intent, true);
+        teachPhraseEl.value = "";
+        addBubble("bot", `Öğretme tamam · doğruluk **%${((s.final_accuracy || 0) * 100).toFixed(1)}**.\n- Kayıt: \`localStorage\` (\`${TAUGHT_KEY}\`)`);
+      } catch (e) { addBubble("bot", String(e?.message || e), { err: true }); }
+      finally { busy = false; teachBtn.disabled = false; retrainBtn.disabled = false; }
+    });
+    clearChatBtn?.addEventListener("click", () => {
+      chatEl.innerHTML = "";
+      showWelcome();
+      setStatus("Sohbet temizlendi", "ok");
+    });
+    resetTaughtBtn?.addEventListener("click", async () => {
+      if (busy) return;
+      const n = loadTaught().length;
+      if (!n) {
+        addBubble("bot", "Sıfırlanacak öğretilen cümle yok.");
+        return;
+      }
+      if (!window.confirm(`${n} öğretilen cümleyi silip beyni yeniden eğitelim mi?`)) return;
+      busy = true; resetTaughtBtn.disabled = true; teachBtn.disabled = true; retrainBtn.disabled = true;
+      try {
+        saveTaught([]);
+        try { localStorage.removeItem(BRAIN_CACHE_KEY); } catch (_) {}
+        addBubble("bot", `Öğretilenler sıfırlandı (${n} kayıt). Beyin yeniden eğitiliyor…`);
+        const s = await trainAlperBrain({ force: true });
+        addBubble("bot", `Temel beyin hazır. Doğruluk **%${((s.final_accuracy || 0) * 100).toFixed(1)}**.`);
+      } catch (e) { addBubble("bot", String(e?.message || e), { err: true }); }
+      finally {
+        busy = false; resetTaughtBtn.disabled = false;
+        teachBtn.disabled = !ready; retrainBtn.disabled = !ready;
+      }
+    });
+    predictBtn.addEventListener("click", () => {
+      try { addBubble("bot", enginePredict(readInputs()), { chips: followUpChips("canli_tahmin") }); }
+      catch (e) { inferOutEl.className = "infer-out err"; inferOutEl.textContent = String(e.message || e); }
+    });
+    downloadBtn.addEventListener("click", () => {
+      try {
+        if (!engineRunner) throw new Error("Model yok");
+        const json = engineRunner.model_json();
+        const blob = new Blob([json], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a"); a.href = url; a.download = "turk_model.json"; a.click();
+        URL.revokeObjectURL(url);
+        addBubble("bot", "Motor JSON indirildi: `turk_model.json`");
+      } catch (e) { addBubble("bot", String(e.message || e), { err: true }); }
+    });
+
+    function initSpeech() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) { micBtn.disabled = true; return; }
+      const rec = new SR(); rec.lang = "tr-TR"; rec.interimResults = false;
+      rec.onresult = (ev) => { const t = ev.results?.[0]?.[0]?.transcript || ""; if (t) { cmdEl.value = t; handleCommand(t); } };
+      rec.onend = () => micBtn.classList.remove("listening");
+      rec.onerror = () => micBtn.classList.remove("listening");
+      micBtn.addEventListener("click", () => { try { micBtn.classList.add("listening"); rec.start(); } catch { micBtn.classList.remove("listening"); } });
+    }
+
+    async function initWasm() {
+      showWelcome();
+      // Bilgi bankası eğitimi bloklamadan asenkron yüklenir
+      loadKnowledgeBank().then((r) => {
+        if (r?.ok) setStatus(`Bilgi bankası hazır · ${r.count} kart`, "ok");
+      });
+      try {
+        const mod = await import("../playground/pkg/turk.js");
+        await mod.default();
+        TurkWasmRunner = mod.TurkWasmRunner;
+        AlperBeyin = mod.AlperBeyin;
+        ready = true;
+        retrainBtn.disabled = false;
+        teachBtn.disabled = false;
+        const st = datasetStats();
+        const taughtN = loadTaught().length;
+        setStatus("WASM yüklendi — beyin eğitiliyor…", "ok");
+        addBubble("bot", `Merhaba${greetSuffix()}. Ben **ALPER v${ALPER_VERSION}**.\n\n- ${st.intents} niyet · ${st.total} örnek · yerleşik ${st.articles} makale\n- Bilgi bankası: asenkron (≥150 kart) · not/sayaç/birim\n- Öğretilen (kalıcı): **${taughtN}**\n- Mini-batch ${TRAIN_BATCH} · ${TRAIN_EPOCHS} epoch`);
+        await trainAlperBrain({ force: false });
+        addBubble("bot", `Beyin hazır. Deneyin:\n- «Kuantum bilgisayar nedir» · «Not al: Yarın modeli eğit»\n- «10 saniye sayaç başlat» · «16 gb kaç mb»\n- «XOR DSL üret» → **▶ Motoru Bu Kodla Eğit**`, {
+          chips: [
+            { label: "Kuantum bilgisayar nedir", command: "Kuantum bilgisayar nedir" },
+            { label: "Not al: Yarın modeli eğit", command: "Not al: Yarın modeli eğit" },
+            { label: "10 saniye sayaç başlat", command: "10 saniye sayaç başlat" },
+            { label: "16 gb kaç mb", command: "16 gb kaç mb" },
+          ],
+        });
+      } catch (e) {
+        ready = false;
+        setStatus("WASM yüklenemedi", "err");
+        addBubble("bot", "WASM yok: `../playground/pkg/turk.js`\n\n```\nwasm-pack build --target web --out-dir playground/pkg --no-default-features --features wasm\n```\n\n" + String(e), { err: true });
+      }
+    }
+
+    console.info("[ALPER v0.4]", datasetStats());
+    initSpeech();
+    initWasm();
+  </script>
+</body>
+</html>
