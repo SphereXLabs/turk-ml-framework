@@ -1,0 +1,32 @@
+{
+  "name": "turk-ml",
+  "type": "module",
+  "collaborators": [
+    "SphereXLabs <turkdilmodeli@gmail.com>"
+  ],
+  "description": "TÜRK: Türkçe yapay zeka dili ve sinir ağı kütüphanesi — Türkçe DSL, LSTM/GRU/dikkat, Türkçe BPE tokenizer, WASM playground",
+  "version": "0.5.1",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SphereXLabs/turk-ml-framework"
+  },
+  "files": [
+    "turk_bg.wasm",
+    "turk.js",
+    "turk.d.ts"
+  ],
+  "main": "turk.js",
+  "homepage": "https://spherexlabs.github.io/turk-ml-framework/",
+  "types": "turk.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ],
+  "keywords": [
+    "turkish",
+    "neural-network",
+    "deep-learning",
+    "dsl",
+    "nlp"
+  ]
+}

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["BILINMEYEN","DOLGU","SOZCUK_BASI"],"fn":["csv_ayristir","csv_ayristir_denetli","sozcuklere_ayir","turkce_kucuk_harf"],"struct":["AltSozcukTokenizer"]};

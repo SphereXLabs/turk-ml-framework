@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["cikarim_olcum_metni","egitim_olcum_metni"],"struct":["EarlyStopping","History","Sequential"],"trait":["Model"],"type":["EpochCallback"]};

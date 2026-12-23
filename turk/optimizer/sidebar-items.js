@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["create_optimizer","create_optimizer_from_params","optimizer_kayittan"],"struct":["AdaGrad","Adam","AdamW","KatmanDurumu","Nadam","OptimizerKaydi","RMSProp","SGD"],"trait":["Optimizer"]};
