@@ -490,7 +490,7 @@ export const ARTICLES = {
   },
   "adam": {
     title: "Adam",
-    body: "**Adam optimizer**\n- Momentum + RMSprop hibriti\n- Tipik: `β1=0.9`, `β2=0.999`, `ε=1e-8`\n- XOR: `lr≈0.05`; derin MLP: `lr≈0.03`; ALPER: `lr≈0.035`\n- Seyrek gradyanlarda iyi ölçekler\n- TÜRK: `derle(adam, loss=mse, ogrenme_orani=0.05)`\n- Takip: «SGD ile farkı?»",
+    body: "**Adam optimizer**\n- Momentum + RMSprop hibriti\n- Tipik: `β1=0.9`, `β2=0.999`, `ε=1e-8`\n- XOR: `lr≈0.05`; derin MLP: `lr≈0.03`; ALPER: `lr=0.003`\n- Seyrek gradyanlarda iyi ölçekler\n- TÜRK: `derle(adam, loss=mse, ogrenme_orani=0.05)`\n- Takip: «SGD ile farkı?»",
     followUps: ["sgd nedir", "öğrenme oranı nedir", "hiperparametre öner"],
   },
   "sgd": {
@@ -540,7 +540,7 @@ export const ARTICLES = {
   },
   "epoch": {
     title: "Epoch",
-    body: "**Epoch**\n- Eğitim setinin bir tam turu\n- Çok az epoch → underfitting; çok fazla → overfitting riski\n- Early stopping: val metriği düzelmezse dur\n- ALPER beyni: ~110 epoch, batch 16 (hızlı WASM)\n- XOR demo: ~120; derin MLP: ~200 + sabır\n- Takip: «batch size ilişkisi?»",
+    body: "**Epoch**\n- Eğitim setinin bir tam turu\n- Çok az epoch → underfitting; çok fazla → overfitting riski\n- Early stopping: val metriği düzelmezse dur\n- ALPER beyni: 20 epoch, batch 16\n- XOR demo: ~120; derin MLP: ~200 + sabır\n- Takip: «batch size ilişkisi?»",
     followUps: ["batch size nedir", "early stopping nedir", "sistem durumu"],
   },
   "batch_size": {
@@ -550,7 +550,7 @@ export const ARTICLES = {
   },
   "learning_rate": {
     title: "Öğrenme Oranı (Learning Rate)",
-    body: "**Öğrenme oranı η**\n- Parametre adım büyüklüğü\n- Yüksek η: salınım / NaN; düşük η: aşırı yavaş yakınsama\n- Adam’da da kritik; görev bazlı ayarlayın\n- XOR ~0.05, derin ~0.03, ALPER beyin ~0.035\n- Plateau’da η’yi yarıya indirmek klasik trik\n- Takip: «lr schedule?»",
+    body: "**Öğrenme oranı η**\n- Parametre adım büyüklüğü\n- Yüksek η: salınım / NaN; düşük η: aşırı yavaş yakınsama\n- Adam’da da kritik; görev bazlı ayarlayın\n- XOR ~0.05, derin ~0.03, ALPER beyni 0.003\n- Plateau’da η’yi yarıya indirmek klasik trik\n- Takip: «lr schedule?»",
     followUps: ["adam nedir", "hiperparametre öner", "loss düşmüyor neden"],
   },
   "tensor": {
@@ -600,7 +600,7 @@ export const ARTICLES = {
   },
   "gokturk_kokpit": {
     title: "Göktürk Kokpit",
-    body: "**Göktürk Kokpit**\n- `/kokpit/` altında ALPER sohbet + telemetri + canlı çıkarım\n- Beyin: `alper_beyin.js` (v0.4) + asenkron `bilgi_bankasi.json` (≥150 kart)\n- Unigram+bigram TF-IDF → WASM MLP niyet; bilgi aramada kosinüs benzerliği\n- Araçlar: not defteri, geri sayım, birim çevirici, Wikipedia köprüsü\n- GitHub Pages ile `docs.yml` üzerinden yayınlanır\n- Takip: «alper nedir?»",
+    body: "**Göktürk Kokpit**\n- `/kokpit/` altında ALPER sohbet + telemetri + canlı çıkarım\n- Beyin: `alper_beyin.js` (v0.4) + asenkron `bilgi_bankasi.json` (≥150 kart)\n- Sözcük + harf parçası TF-IDF → WASM MLP niyet; bilgi aramada kosinüs benzerliği\n- Araçlar: not defteri, geri sayım, birim çevirici, Wikipedia köprüsü\n- GitHub Pages ile `docs.yml` üzerinden yayınlanır\n- Takip: «alper nedir?»",
     followUps: ["alper nedir", "sistem durumu", "kuantum bilgisayar nedir"],
   },
   "spherex_labs": {
@@ -635,7 +635,7 @@ export const ARTICLES = {
   },
   "tfidf": {
     title: "TF-IDF",
-    body: "**TF-IDF**\n- Terim frekansı × ters belge frekansı\n- Sık ama ayırt edici olmayan kelimeleri bastırır\n- ALPER: unigram + bigram gövdeleri üzerinde TF-IDF vektörü\n- Bu vektör WASM MLP girişidir\n- Vocab üst sınırla (ör. en sık ~480–640 terim) kesilir\n- Takip: «bigram nedir?»",
+    body: "**TF-IDF**\n- Terim frekansı × ters belge frekansı\n- Sık ama ayırt edici olmayan kelimeleri bastırır\n- ALPER: sözcükler ve 3-4 harflik parçalar üzerinde TF-IDF vektörü\n- Bu vektör WASM MLP girişidir\n- Vocab üst sınırla (ör. ALPER’de en sık 1200 terim) kesilir\n- Takip: «bigram nedir?»",
     followUps: ["bigram nedir", "alper nedir", "örnek ver"],
   },
   "bigram": {
@@ -645,7 +645,7 @@ export const ARTICLES = {
   },
   "alper": {
     title: "ALPER",
-    body: "**ALPER v0.4**\n- SphereX Labs’ın yerli WASM asistanı\n- 30 niyet · 1000+ Türkçe örnek · 165 bilgi kartı\n- Beyin: `alper_beyin.js` + `AlperBeyin` MLP (`→64→32→30`)\n- Mini-batch 16 · Adam lr≈0.035 · ~110 epoch\n- Kullanıcı profili + lastIntent/lastConcept bağlamı\n- Takip: «sistem durumu»",
+    body: "**ALPER v0.4**\n- SphereX Labs’ın yerli WASM asistanı\n- 30 niyet · 1000+ Türkçe örnek · 165 bilgi kartı\n- Beyin: `alper_beyin.js` + `AlperBeyin` MLP (`→64→32→30`)\n- Mini-batch 16 · Adam lr=0.003 · 20 epoch\n- Kullanıcı profili + lastIntent/lastConcept bağlamı\n- Takip: «sistem durumu»",
     followUps: ["sistem durumu", "gök türk kokpit nedir", "neler yapabilirsin"],
   },
   "softplus": {
@@ -759,6 +759,30 @@ export function lookupArticle(query) {
   }
   return null;
 }
+
+/** Alan dışı cümleler: beyin bunlarda hiçbir niyetten emin olmamayı öğrenir. */
+export const YABANCI = [
+  "bugün yağmur yağacak mı", "en yakın hastane nerede", "akşam yemeğinde ne pişirsem", "köpeğim çok havlıyor",
+  "arabam çalışmıyor", "hangi bilgisayarı almalıyım", "kitap önerir misin", "bu hafta sonu ne yapsam",
+  "kardeşim sınavı kazandı", "çocuğum ateşlendi", "diş ağrım var", "saçımı kestirsem mi",
+  "fransanın başkenti neresi", "en uzun nehir hangisi", "dünyanın en kalabalık ülkesi", "makarna nasıl haşlanır",
+  "pilav tarifi istiyorum", "kek nasıl kabarır", "otobüs saat kaçta geliyor", "tren bileti ne kadar",
+  "uçak bileti bul", "otel rezervasyonu yap", "bana bir hikaye yaz", "aşk mektubu yazar mısın",
+  "şarkı söyle", "kompozisyon yaz", "ödevimi yap", "ingilizceye çevir",
+  "bu cümleyi düzelt", "iş başvurusu mektubu hazırla", "kilo vermek istiyorum", "hangi spor salonu iyi",
+  "maçı kim kazandı", "galatasaray kaçıncı sırada", "film izlemek istiyorum", "dizi öner",
+  "oyun oynayalım mı", "kız arkadaşım bana küstü", "çok üzgünüm", "canım sıkılıyor",
+  "kimse beni sevmiyor", "bugün doğum günüm", "evimi taşıyorum", "kiralar çok pahalı",
+  "elektrik faturası yüksek geldi", "telefonumun şarjı bitiyor", "televizyon bozuldu", "buzdolabı ses yapıyor",
+  "çamaşır makinesi su akıtıyor", "bahçeye ne eksem", "çiçeklerim soldu", "kuşlar neden göç eder",
+  "deniz neden mavi", "ay neden parlıyor", "mavi gömlek arıyorum", "ayakkabı numaram küçük geldi",
+  "kahvaltıda ne yesem", "çay demlemek istiyorum", "balık tutmaya gidelim", "kar ne zaman yağar",
+  "yaz tatili planı", "vize başvurusu nasıl yapılır", "pasaport nereden alınır", "vergi borcum var mı",
+  "banka hesabı açmak istiyorum", "kredi çekmeli miyim", "hangi üniversiteyi seçmeliyim", "sınav tarihleri açıklandı mı",
+  "öğretmenim çok kızdı", "komşum gürültü yapıyor", "lkjh poiu mnbv", "qwerty uiop",
+  "blabla falan filan", "hmm bilmem ki", "öyle işte", "yok artık daha neler",
+  "kim demiş onu", "masanın üstünde kalem var", "dün pazara gittim", "babam balığa çıktı",
+];
 
 export function datasetStats() {
   const per = {};

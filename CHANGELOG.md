@@ -37,6 +37,12 @@ Son yayımlanan sürüm [0.5.1]'dir.
   eksi kalır, «bir saatlik sayaç» 1 saat kurar; «karekök 16», «12 çarpı 7», «2 üzeri 8» ve yüzde
   hesapları çalışır. İlgisiz bilgi kartı gösterilmez («neresi» → NER gibi).
 - Web Kokpit tanımadığı cümleyi kendiliğinden Wikipedia ve GitHub'a göndermez; arama düğmesi sunar.
+- **Web Kokpit (ALPER) cümleleri daha iyi anlıyor**: öğrenme oranı (0,035) çok yüksekti, ağın çoğu
+  ölüyordu. Oran 0,003'e indi, Türkçe eklere dayanıklı harf parçaları eklendi ve alan dışı
+  cümlelerde emin olmamayı öğrendi. Eğitimde görülmemiş cümlede doğruluk %74 (5 katlı).
+- Web Kokpit ilk açılışta eğitim yapıp donmuyor: hazır ağırlıklarla açılıyor, yeniden eğitim arka
+  planda sürüyor. Sayfa telefon ekranına sığıyor.
+- Web Kokpit «anlatır mısın» içeren cümleleri «anlat» sanıp Wikipedia'ya göndermiyor.
 
 ## [0.5.1] — 2026-12-23
 

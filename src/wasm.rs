@@ -326,6 +326,11 @@ struct AlperNiyetSonuc {
     probabilities: Vec<f64>,
 }
 
+/// ALPER beyninin varsayılan Adam öğrenme oranı.
+///
+/// Daha yüksek oranlarda (ör. 0.035) kayıp önce düşüp sonra artıyor ve ReLU'ların çoğu ölüyordu.
+const ALPER_OGRENME_ORANI: f64 = 0.003;
+
 /// ALPER niyet / teşhis beyni — `Sequential` çok sınıflı sınıflandırıcı (WASM).
 ///
 /// Harici LLM API’si yoktur; BoW/TF-IDF vektörleri doğrudan bu ağa beslenir.
@@ -339,8 +344,19 @@ pub struct AlperBeyin {
 #[wasm_bindgen]
 impl AlperBeyin {
     /// `input_dim` özellik, `output_dim` sınıf (one-hot) için MLP oluşturur.
+    /// `ogrenme_orani` verilmezse 0.003 kullanılır.
     #[wasm_bindgen(constructor)]
-    pub fn new(input_dim: usize, output_dim: usize) -> Result<AlperBeyin, JsValue> {
+    pub fn new(
+        input_dim: usize,
+        output_dim: usize,
+        ogrenme_orani: Option<f64>,
+    ) -> Result<AlperBeyin, JsValue> {
+        let lr = ogrenme_orani.unwrap_or(ALPER_OGRENME_ORANI);
+        if !(lr.is_finite() && lr > 0.0) {
+            return Err(JsValue::from_str(
+                "AlperBeyin: ogrenme_orani sıfırdan büyük olmalı",
+            ));
+        }
         if input_dim == 0 || output_dim < 2 {
             return Err(JsValue::from_str(
                 "AlperBeyin: input_dim > 0 ve output_dim >= 2 olmalı",
@@ -354,7 +370,7 @@ impl AlperBeyin {
             .add(dense_layer(64, 32, Activation::Relu)?)
             .add(dense_layer(32, output_dim, Activation::Softmax)?);
 
-        let lr = dtype::from_f64(0.035);
+        let lr = dtype::from_f64(lr);
         model.compile_with_loss(
             Box::new(Adam::new(lr, 0.9, 0.999, dtype::from_f64(1e-8))),
             Box::new(CrossEntropy::new(false)),
@@ -500,7 +516,7 @@ impl AlperBeyin {
         }
 
         // Niyet sınıflandırma için CE + Softmax eğitim hattını yeniden bağla
-        let lr = dtype::from_f64(0.035);
+        let lr = dtype::from_f64(ALPER_OGRENME_ORANI);
         model.compile_with_loss(
             Box::new(Adam::new(lr, 0.9, 0.999, dtype::from_f64(1e-8))),
             Box::new(CrossEntropy::new(false)),
