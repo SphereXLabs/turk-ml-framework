@@ -12,6 +12,12 @@ Son yayımlanan sürüm [0.5.1]'dir.
 
 ## [Unreleased]
 
+### Security
+
+- Linux'ta masaüstü arayüzünün (Kokpit ve `turk_gui`) erişilebilirlik katmanıyla gelen `zbus`
+  5.19.2'ye, `zvariant` 5.15.2'ye yükseltildi: RUSTSEC-2026-0724, RUSTSEC-2026-0740 ve
+  RUSTSEC-2026-0741 kapandı. `turk` komut satırı ve PyPI paketi bu kitaplıkları içermez.
+
 ### Added
 
 - **Metin üreten model**: `dil_verisi_yukle("dosya.txt")` düz metinden sözlük ve "önceki birimler →
