@@ -18,8 +18,21 @@ Son yayımlanan sürüm [0.5.1]'dir.
   5.19.2'ye, `zvariant` 5.15.2'ye yükseltildi: RUSTSEC-2026-0724, RUSTSEC-2026-0740 ve
   RUSTSEC-2026-0741 kapandı. `turk` komut satırı ve PyPI paketi bu kitaplıkları içermez.
 
+### Added
+
+- **Metin üreten model**: `dil_verisi_yukle("dosya.txt")` düz metinden sözlük ve "önceki birimler →
+  sonraki birim" örnekleri kurar, `metin_uret("başlangıç", uzunluk=…, sicaklik=…)` eğitilen modele
+  metni tamamlatır. Var olan katmanlar yeter; `turk check` son katmanın sözlükle uyumunu denetler.
+- **Ders 5** (`docs/egitim/05_metin_uretme.md`): 934 ilçe adıyla (`examples/veri/ilceler.txt`,
+  Wikidata, CC0) yeni yer adları üreten küçük bir LSTM.
+
 ### Fixed
 
+- **GPU eğitimi: kendinden emin yanlış tahminde gradyan kayboluyordu** — 0.5.0'da CPU yolunda
+  düzeltilen sorun GPU yolunda (`hesap_egitim.wgsl`) duruyordu: doğru sınıfın olasılığı 1e-7'nin
+  altına inince gradyan olması gerekenin küçük bir kesrine düşüyor, f32'de tam 0 olabiliyordu.
+  Son katman `yogun` + softmax / sigmoid ve kayıp `capraz_entropi` / `ikili_capraz_entropi` ise GPU
+  da artık CPU gibi doğrudan `p − y` türevini kullanıyor. Olağan bölgede sonuç değişmiyor.
 - `examples/xor.turk` ve Ders 1, `f32` ile kurulan `turk` komutunda XOR'u öğrenemiyordu: küçük
   `relu` ağı bazı başlangıç ağırlıklarında takılıyordu. Örnekler artık `tanh` kullanır; sonuçları
   `f32` ve `f64` derlemelerinde sınanır.
