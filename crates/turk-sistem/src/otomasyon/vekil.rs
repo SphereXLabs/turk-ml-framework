@@ -154,6 +154,7 @@ impl SistemVekili {
         std::thread::Builder::new()
             .name("turk-vekil".into())
             .spawn(move || {
+                olcum_onceligini_yukselt();
                 let rt = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()
@@ -231,17 +232,46 @@ impl VekilDurumu {
     }
 }
 
+/// Vekil iş parçacığı işlemci tamamen doluyken de zamanında ölçebilsin: Windows denemesinde
+/// (8 çekirdek, %100 yük) 5 ms süren süreç yenilemesi 8 sn'ye kadar uzadı. İş parçacığı
+/// zamanının çoğunu uyuyarak geçirir, bu yüzden önceliği başka işten pay almaz.
+#[cfg(windows)]
+fn olcum_onceligini_yukselt() {
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL,
+    };
+    // SAFETY: GetCurrentThread kapatılması gerekmeyen sözde bir tanıtıcı döndürür; yalnız
+    // bu iş parçacığının önceliği değişir. Başarısızlık ölçümü engellemez, yok sayılır.
+    unsafe {
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    }
+}
+
+#[cfg(not(windows))]
+fn olcum_onceligini_yukselt() {}
+
+/// Ölçüm saati: ölçümler arası süre `KONTROL_ARALIGI`, ölçümün kendi süresi buna eklenmez.
+/// Önceden her turda 5 sn uyunup sonra ölçülüyordu; yük altında yenileme saniyeler sürünce
+/// üç ölçüm 15 sn yerine 23-30 sn'ye yayılıyordu. İlk tik hemen gelmez.
+fn kontrol_saati(aralik: Duration) -> time::Interval {
+    let mut saat = time::interval_at(time::Instant::now() + aralik, aralik);
+    saat.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
+    saat
+}
+
 async fn vekil_dongusu(tx: mpsc::Sender<VekilOlay>, mut rx_komut: mpsc::Receiver<VekilKomut>) {
     let mut sys = System::new_all();
     let mut durum = VekilDurumu::default();
     let mut yuk_sayaci = YukSayaci::default();
+    let mut saat = kontrol_saati(KONTROL_ARALIGI);
 
     loop {
         tokio::select! {
-            _ = time::sleep(KONTROL_ARALIGI) => {
+            _ = saat.tick() => {
                 sys.refresh_cpu();
                 sys.refresh_memory();
-                sys.refresh_processes_specifics(ProcessRefreshKind::new().with_cpu());
+                // Bellek de yenilenir: uyarı anında adaylar bu ölçümden seçilir.
+                sys.refresh_processes_specifics(ProcessRefreshKind::new().with_cpu().with_memory());
 
                 // TÜRK'ün kendi işi (onaylanan cargo check, açılış) kullanıcının uygulamalarını
                 // kapatma önerisi doğurmasın: kendi süreç ağacımızın payı düşülür.
@@ -256,7 +286,15 @@ async fn vekil_dongusu(tx: mpsc::Sender<VekilOlay>, mut rx_komut: mpsc::Receiver
                         match durum.otonom_onayi().filter(|_| surec_onerilir) {
                             Some(onay) => optimizasyon_calistir(&tx, None, onay).await,
                             None => {
-                                let adaylar = surec_onerilir.then(surec_adaylari).unwrap_or_default();
+                                // Adaylar az önce yapılan ölçümden seçilir (süreç CPU'su son
+                                // `KONTROL_ARALIGI` boyunca). Ayrı bir tam tarama Windows
+                                // denemesinde yük altında 12-21 sn sürüp uyarıyı geciktiriyordu.
+                                let adaylar = if surec_onerilir {
+                                    let (olcumler, darbogaz) = olcumleri_cikar(&sys);
+                                    adaylari_sec(olcumler, darbogaz, on_plandaki_surec())
+                                } else {
+                                    Vec::new()
+                                };
                                 let istek = (!adaylar.is_empty())
                                     .then(|| OnayIstegi::surec_listesi(adaylar));
                                 if tx
@@ -542,14 +580,21 @@ fn is_parcacigi_mi(surec: &Process) -> bool {
 
 fn surec_olcumleri() -> (Vec<SurecOlcumu>, Darbogaz) {
     let yenile = ProcessRefreshKind::new().with_cpu().with_memory();
-    let mut sys = System::new_all();
+    // `new_all` diskleri, kullanıcıları ve süreçlerin bütün bilgilerini de yükler; burada
+    // yalnız işlemci, bellek ve süreç CPU/belleği gerekir.
+    let mut sys = System::new();
     sys.refresh_cpu();
     sys.refresh_processes_specifics(yenile);
     std::thread::sleep(CPU_OLCUM_ARALIGI.max(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL));
     sys.refresh_cpu();
     sys.refresh_memory();
     sys.refresh_processes_specifics(yenile);
+    olcumleri_cikar(&sys)
+}
 
+/// Yenilenmiş bir `System`den süreç ölçümleri ve darboğaz. Süreç CPU'su son iki yenileme
+/// arasındaki pencereye aittir.
+fn olcumleri_cikar(sys: &System) -> (Vec<SurecOlcumu>, Darbogaz) {
     let toplam_ram = sys.total_memory().max(1) as f64;
     let olcumler = sys
         .processes()
@@ -564,8 +609,8 @@ fn surec_olcumleri() -> (Vec<SurecOlcumu>, Darbogaz) {
     // Vekil döngüsündeki gibi TÜRK'ün alt süreçlerinin (cargo, rustc…) payı düşülür: yoksa
     // bellek alarmı sırasında süren bir derleme darboğazı işlemci gösterip bellek
     // adaylarını eler.
-    let cpu = (cpu_ortalama(&sys) - kendi_alt_surecleri_cpu(&sys)).max(0.0);
-    (olcumler, darbogaz(cpu, ram_yuzde(&sys)))
+    let cpu = (cpu_ortalama(sys) - kendi_alt_surecleri_cpu(sys)).max(0.0);
+    (olcumler, darbogaz(cpu, ram_yuzde(sys)))
 }
 
 /// Ölçümlerden adayları seçer: korumalı olmayan ve darboğaz kaynağında eşiği aşan süreçler,
@@ -1102,6 +1147,79 @@ mod tests {
             cpu >= esik,
             "meşgul sürecin CPU'su {cpu} (çekirdek {cekirdek})"
         );
+    }
+
+    /// Ölçüm saati ölçümün süresini aralığa eklemez: aralığın 3/5'i süren bir ölçümden sonra
+    /// sonraki tik bir aralık değil, kalan 2/5 sonra gelir. İlk tik de bir aralık sonra gelir;
+    /// aralıktan uzun bir ölçümden sonra kaçan tikler art arda gelmez.
+    #[tokio::test]
+    async fn olcum_suresi_araliga_eklenmez() {
+        let aralik = Duration::from_millis(500);
+        let pay = Duration::from_millis(150);
+        let bas = time::Instant::now();
+        let mut saat = kontrol_saati(aralik);
+        saat.tick().await;
+        let ilk = bas.elapsed();
+        assert!(ilk >= aralik && ilk < aralik + pay, "ilk tik {ilk:?}");
+        time::sleep(aralik * 3 / 5).await; // yavaş ölçüm
+        saat.tick().await;
+        let ikinci = bas.elapsed();
+        assert!(
+            ikinci < aralik * 2 + pay,
+            "ölçüm süresi eklendi: {ikinci:?}"
+        );
+        time::sleep(aralik * 8 / 5).await; // aralıktan uzun ölçüm
+        saat.tick().await;
+        let gecen = time::Instant::now();
+        saat.tick().await;
+        assert!(
+            gecen.elapsed() + pay > aralik,
+            "kaçan tikler art arda geldi"
+        );
+    }
+
+    /// Uyarı anındaki adaylar Vekil döngüsünün kendi ölçümünden seçilir: döngünün yaptığı gibi
+    /// iki yenileme arası çalışan meşgul alt süreç ölçümde CPU'suyla görünür.
+    #[test]
+    fn dongu_olcumunden_mesgul_surec_gorunur() {
+        #[cfg(windows)]
+        let mut komut = {
+            let mut k = Command::new("cmd");
+            k.args(["/C", "for /L %i in (0,0,1) do @rem"]);
+            k
+        };
+        #[cfg(not(windows))]
+        let mut komut = {
+            let mut k = Command::new("sh");
+            k.args(["-c", "while :; do :; done"]);
+            k
+        };
+        let cocuk = komut
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("meşgul alt süreç başlatılamadı");
+        let pid = cocuk.id();
+        let yenile = ProcessRefreshKind::new().with_cpu().with_memory();
+        let mut sys = System::new();
+        sys.refresh_cpu();
+        sys.refresh_memory();
+        sys.refresh_processes_specifics(yenile);
+        let mut en_yuksek = 0.0f32;
+        for _ in 0..3 {
+            std::thread::sleep(Duration::from_secs(1));
+            sys.refresh_cpu();
+            sys.refresh_memory();
+            sys.refresh_processes_specifics(yenile);
+            let (olcumler, _) = olcumleri_cikar(&sys);
+            if let Some(o) = olcumler.iter().find(|o| o.kimlik.pid() == pid) {
+                en_yuksek = en_yuksek.max(o.cpu);
+            }
+            if en_yuksek >= 5.0 {
+                break;
+            }
+        }
+        temizle(cocuk);
+        assert!(en_yuksek >= 5.0, "meşgul sürecin CPU'su {en_yuksek}");
     }
 
     // --- Süreç kimliği (S-02, K1): testler yalnız kendi başlattıkları alt süreci hedefler.
