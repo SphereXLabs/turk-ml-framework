@@ -28,6 +28,14 @@ Son yayımlanan sürüm [0.5.1]'dir.
 
 ### Fixed
 
+- **Kokpit: yük uyarısı ~15 sn'de geliyor** — Windows'ta (8 çekirdek, %100 yük) uyarı yük başladıktan
+  37-52 sn sonra geliyordu. Ölçüm izi üç nedeni gösterdi: uyarıdan önceki ayrı süreç taraması
+  12-21 sn sürüyordu; her ölçümün süresi 5 sn'lik bekleyişe ekleniyordu; Vekil iş parçacığı dolu
+  işlemcide sıra beklediği için ölçüm yenilemesi 8 sn'ye kadar uzuyordu. Artık adaylar Vekil'in az
+  önce yaptığı ölçümden seçiliyor, ölçümler sabit 5 sn aralıkla yapılıyor ve Windows'ta Vekil iş
+  parçacığı normalin bir üstü öncelikte çalışıyor. Testler: `olcum_suresi_araliga_eklenmez`,
+  `dongu_olcumunden_mesgul_surec_gorunur`.
+
 - **GPU eğitimi: kendinden emin yanlış tahminde gradyan kayboluyordu** — 0.5.0'da CPU yolunda
   düzeltilen sorun GPU yolunda (`hesap_egitim.wgsl`) duruyordu: doğru sınıfın olasılığı 1e-7'nin
   altına inince gradyan olması gerekenin küçük bir kesrine düşüyor, f32'de tam 0 olabiliyordu.
