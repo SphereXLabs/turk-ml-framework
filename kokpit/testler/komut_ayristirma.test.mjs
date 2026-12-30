@@ -4,7 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { ARTICLES, lookupArticle } from "../alper_beyin.js";
+import { ARTICLES, DATASET, lookupArticle } from "../alper_beyin.js";
+import { sadelestir } from "../niyet_beyni.js";
 
 const sayfa = readFileSync(fileURLToPath(new URL("../index.html", import.meta.url)), "utf8");
 /** `bas` metninden, ondan sonraki ilk `son` metnine kadar sayfadaki gerçek kod. */
@@ -57,16 +58,15 @@ test("bilinmeyen hedefe başka birimle yanıt verilmez", () => {
   assert.equal(convertUnit("10 kg kaç metre"), null);
 });
 
-const { aracaUygun } = new Function(`
-  ${kesit("function normalizeTr(", "function stemTr(")}
+const { aracaUygun } = new Function("sadelestir", `
   ${kesit("function aracaUygun(", "/** Beynin tanımadığı cümle")}
-  return { aracaUygun: (niyet, metin) => aracaUygun(niyet, normalizeTr(metin)) };
-`)();
+  return { aracaUygun };
+`)(sadelestir);
 
 // Gerçek bilgi bankası ve sayfadaki gerçek benzerlik koduyla
 const banka = JSON.parse(readFileSync(fileURLToPath(new URL("../bilgi_bankasi.json", import.meta.url)), "utf8"));
 const { searchKnowledgeBank, sanitizeWebQuery } = new Function("kbArticles", `
-  ${kesit("const STOP = new Set(", "function oneHot(")}
+  ${kesit("const STOP = new Set(", "function loadTaught(")}
   ${kesit("function cosineSim(", "async function loadKnowledgeBank(")}
   ${kesit("function escapeRegExp(", "function extractResearchQuery(")}
   const kbReady = true, kbVocab = buildVocabulary(kbArticles.map(kbDocText));
@@ -82,6 +82,14 @@ test("cümlede karşılığı olmayan araç niyeti kabul edilmez", () => {
   assert.equal(aracaUygun("saat_tarih", "bugün günlerden ne acaba"), true);
   assert.equal(aracaUygun("hesaplama", "12 ile 7'yi çarp"), true);
   assert.equal(aracaUygun("model_egit_xor", "xor modelini eğit"), true);
+  assert.equal(aracaUygun("sistem_durumu", "kahve mi çay mı"), false);
+});
+
+test("araç niyetlerinin kendi örnekleri kabul edilir", () => {
+  for (const niyet of ["not_al", "sayac_baslat", "saat_tarih", "sistem_durumu"]) {
+    const red = DATASET[niyet].filter((c) => !aracaUygun(niyet, c));
+    assert.ok(red.length <= DATASET[niyet].length * 0.1, `${niyet}: ${red.join(" | ")}`);
+  }
 });
 
 test("her kart kendi başlığıyla bulunur", () => {
@@ -169,4 +177,11 @@ test("«kaç eder» hedef birim sayılmaz", () => {
     assert.equal(convertUnit(soru)?.output, 5120, soru);
   }
   assert.equal(convertUnit("5 gb kaç tb"), null);
+});
+
+test("yönlendirme düzenli ifadeleri a-z'ye indirilmiş metinde çalışır", () => {
+  // «anlatır mısın» içinde `\banlat\b` bulunup cümle Wikipedia'ya gidiyordu
+  const komut = kesit("async function handleCommand(", "HINTS.forEach(");
+  assert.ok(komut.includes("const n = sadelestir(cmd);"));
+  assert.ok(!/\banlat\b/.test(sadelestir("biraz daha anlatır mısın")));
 });

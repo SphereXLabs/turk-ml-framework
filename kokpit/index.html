@@ -27,8 +27,8 @@
     .nav-links{display:flex;flex-wrap:wrap;gap:.75rem 1.1rem;align-items:center}
     .nav-links a{color:var(--cyan);text-decoration:none;font-size:.85rem}
     .nav-links a:hover{color:var(--accent);text-decoration:underline}
-    .layout{display:grid;grid-template-columns:1.05fr .95fr;gap:1rem;flex:1;min-height:0}
-    @media(max-width:980px){.layout{grid-template-columns:1fr}}
+    .layout{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:1rem;flex:1;min-height:0}
+    @media(max-width:980px){.layout{grid-template-columns:minmax(0,1fr)}}
     .panel{background:color-mix(in srgb,var(--bg1) 94%,transparent);border:1px solid var(--line);border-radius:calc(var(--radius) + 2px);overflow:hidden;backdrop-filter:blur(8px);display:flex;flex-direction:column;min-height:0}
     .panel-h{display:flex;justify-content:space-between;align-items:center;gap:.5rem;padding:.7rem 1rem;border-bottom:1px solid var(--line);font-size:.75rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
     .panel-h strong{color:var(--text);font-size:.92rem;letter-spacing:.02em;text-transform:none;font-weight:600}
@@ -107,6 +107,19 @@
     .countdown.done .cd-time{color:var(--ok)}
     .countdown .cd-bar{height:6px;border-radius:999px;background:rgba(0,0,0,.35);overflow:hidden}
     .countdown .cd-fill{height:100%;background:linear-gradient(90deg,var(--accent),var(--ok));transition:width .2s linear}
+    .composer input{min-width:0}
+    .bubble{min-width:0;overflow-wrap:anywhere}
+    .badge{overflow-wrap:anywhere}
+    @media(max-width:600px){
+      .shell{padding:.9rem .7rem 1.4rem}
+      .panel-h{flex-wrap:wrap}
+      .bubble{max-width:100%}
+      .composer{padding:.65rem .7rem .8rem}
+      /* iOS, 16px altındaki alana dokununca sayfayı yakınlaştırır */
+      .composer input,.teach-row input,.teach-row select,.infer-inputs input{font-size:16px}
+      .btn,.btn-xs,.btn-sec{min-height:40px}
+      .chip,.hint{padding:.5rem .7rem}
+    }
   </style>
 </head>
 <body>
@@ -189,22 +202,21 @@
 
   <script type="module">
     import {
-      ALPER_VERSION, INTENTS, DATASET, ARTICLES, HINTS, ENGINE_PRESETS,
+      ALPER_VERSION, INTENTS, YABANCI, ARTICLES, HINTS, ENGINE_PRESETS,
       lookupArticle, datasetStats,
     } from "./alper_beyin.js";
+    import { AYAR, GUVEN_ESIGI, beyinEgit, parmakIzi, sadelestir, vektorleyici } from "./niyet_beyni.js";
 
-    const CONFIDENCE_GATE = 0.72;
     const MEMORY_KEY = "alper_kokpit_memory_v3";
     const TAUGHT_KEY = "alper_taught_examples_v3";
     const PROFILE_KEY = "alper_user_profile";
     const CONTEXT_KEY = "alper_dialog_context_v3";
-    const TRAIN_EPOCHS = 110;
-    const TRAIN_BATCH = 16;
-    const BRAIN_CACHE_KEY = "alper_brain_weights_v040";
+    const BRAIN_CACHE_KEY = "alper_brain_weights_v5";
     const NOTES_KEY = "alper_notes_v04";
     const GUEST_NAME = "Misafir";
     const USER_LABEL = "Kullanıcı";
     const KB_URL = new URL("./bilgi_bankasi.json", import.meta.url);
+    const BRAIN_URL = new URL("./beyin.json", import.meta.url);
 
     const STOP = new Set([
       "ve","veya","ile","bir","bu","şu","o","da","de","ki","mi","mu","mü","icin","için",
@@ -268,7 +280,6 @@
       const vector = vocab.map(({ term, idf }) => ((tf.get(term) || 0) / len) * idf);
       return { vector, oovRatio, tokenCount: toks.length, knownCount: known };
     }
-    function oneHot(i, n) { const y = Array(n).fill(0); y[i] = 1; return y; }
 
     function loadTaught() {
       try {
@@ -287,30 +298,6 @@
       catch { return {}; }
     }
     function saveContext(c) { localStorage.setItem(CONTEXT_KEY, JSON.stringify(c)); }
-
-    function allTrainingDocs() {
-      const taught = loadTaught();
-      const docs = INTENTS.flatMap((i) => DATASET[i] || []);
-      for (const t of taught) docs.push(t.phrase);
-      return docs;
-    }
-    function buildTrainingMatrices(vocab) {
-      const x = [], y = [];
-      const taught = loadTaught();
-      INTENTS.forEach((intent, idx) => {
-        for (const phrase of DATASET[intent] || []) {
-          x.push(vectorize(phrase, vocab).vector);
-          y.push(oneHot(idx, INTENTS.length));
-        }
-      });
-      for (const t of taught) {
-        const idx = INTENTS.indexOf(t.intent);
-        if (idx < 0) continue;
-        x.push(vectorize(t.phrase, vocab).vector);
-        y.push(oneHot(idx, INTENTS.length));
-      }
-      return { x, y };
-    }
 
     const chatEl = document.getElementById("chat");
     const cmdEl = document.getElementById("cmd");
@@ -333,7 +320,7 @@
     const clearChatBtn = document.getElementById("clear-chat-btn");
 
     let TurkWasmRunner = null, AlperBeyin = null, ready = false, busy = false;
-    let brain = null, vocab = [], engineRunner = null;
+    let brain = null, sozluk = [], vektor = null, engineRunner = null;
     let memory = [];
     let profile = loadProfile();
     let context = Object.assign({
@@ -692,138 +679,101 @@
     }
 
 
-    function simpleHash(str) {
-      let h = 2166136261 >>> 0;
-      for (let i = 0; i < str.length; i++) {
-        h ^= str.charCodeAt(i);
-        h = Math.imul(h, 16777619);
-      }
-      return (h >>> 0).toString(16);
-    }
-    function brainFingerprint() {
-      const st = datasetStats();
-      const taught = loadTaught();
-      const taughtSig = taught.map((e) => `${e.intent}:${e.phrase}`).join("|");
-      return simpleHash(`${ALPER_VERSION}|${INTENTS.join(",")}|${st.total}|${st.articles}|${taughtSig}`);
-    }
     function loadBrainCache() {
-      try {
-        const raw = JSON.parse(localStorage.getItem(BRAIN_CACHE_KEY) || "null");
-        if (!raw?.hash || !raw?.model_json || !Array.isArray(raw?.vocab)) return null;
-        if (raw.hash !== brainFingerprint()) return null;
-        if (raw.intentCount !== INTENTS.length) return null;
-        return raw;
-      } catch { return null; }
+      try { return JSON.parse(localStorage.getItem(BRAIN_CACHE_KEY) || "null"); } catch { return null; }
     }
-    function saveBrainCache(payload) {
+    function saveBrainCache(beyin) {
       try {
-        localStorage.setItem(BRAIN_CACHE_KEY, JSON.stringify(payload));
+        localStorage.setItem(BRAIN_CACHE_KEY, JSON.stringify(beyin));
       } catch (e) {
         console.warn("[ALPER] beyin önbelleği yazılamadı", e);
       }
     }
     function clearBrainCache() {
-      try { localStorage.removeItem(BRAIN_CACHE_KEY); } catch (_) {}
+      try {
+        localStorage.removeItem(BRAIN_CACHE_KEY);
+        localStorage.removeItem("alper_brain_weights_v040"); // eski biçim, birkaç MB
+      } catch (_) {}
     }
-    function applyBrainReadyUi(meta) {
+    const yuzde = (x) => `%${((x || 0) * 100).toFixed(1)}`;
+    /** Beyni kullanıma alır ve paneli günceller. `kaynak`: "hazır" | "önbellek" | "eğitim". */
+    function beyniYukle(beyin, kaynak, ms) {
+      const yeni = AlperBeyin.yukle_json(beyin.model_json);
+      brain?.free();
+      brain = yeni;
+      sozluk = beyin.sozluk;
+      vektor = vektorleyici(sozluk);
+      updateChart(beyin.metrics || [], "ALPER beyni");
       const taughtN = loadTaught().length;
-      const acc = ((meta.final_accuracy || 0) * 100).toFixed(1);
-      const cacheNote = meta.fromCache ? " · önbellekten" : ` · ${(meta.ms / 1000).toFixed(2)}s eğitim`;
+      const not = kaynak === "eğitim" ? `${(ms / 1000).toFixed(1)}s eğitim` : kaynak === "hazır" ? "hazır ağırlıklar" : "önbellekten";
+      const ayrilan = beyin.ayrilan_dogruluk ? ` · görülmemiş cümlede ${yuzde(beyin.ayrilan_dogruluk)}` : "";
       brainMeta.textContent =
-        `Beyin v${ALPER_VERSION} · ${meta.sample_count || "?"} örn · eğitim doğruluğu %${acc}${cacheNote} · vocab=${vocab.length}` +
+        `Beyin v${ALPER_VERSION} · ${beyin.sample_count} örn · eğitim doğruluğu ${yuzde(beyin.final_accuracy)}${ayrilan} · ${not}` +
         (taughtN ? ` · +${taughtN} öğretilen` : "");
       summaryEl.textContent =
-        `ALPER MLP: girdi=${meta.input_dim} → 64 → 32 → ${meta.output_dim} (softmax)\n` +
-        `Adam lr≈0.035 · batch=${TRAIN_BATCH} · epochs=${TRAIN_EPOCHS}\n` +
-        `niyet=${INTENTS.length} · eğitim doğruluğu %${acc}${meta.fromCache ? " · CACHE HIT" : ` · eğitim ${(meta.ms / 1000).toFixed(2)}s`}\n` +
-        `makale=${Object.keys(ARTICLES).length} · hash=${brainFingerprint().slice(0, 8)} · harici LLM yok`;
-      setStatus(meta.fromCache ? `ALPER hazır (önbellek, %${acc})` : `ALPER hazır (%${acc}, ${(meta.ms / 1000).toFixed(2)}s)`, "ok");
+        `ALPER MLP: girdi=${brain.girdi_boyutu()} → 64 → 32 → ${brain.cikti_boyutu()} (softmax)\n` +
+        `Adam lr=${AYAR.ogrenmeOrani} · batch=${AYAR.batch} · epochs=${AYAR.epoch}\n` +
+        `niyet=${INTENTS.length} · eğitim doğruluğu ${yuzde(beyin.final_accuracy)}${ayrilan}\n` +
+        `(grafikteki doğruluk, bilerek niyetsiz bırakılan ${YABANCI.length} cümleyi de sayar)\n` +
+        `makale=${Object.keys(ARTICLES).length} · hash=${beyin.hash} · harici LLM yok`;
+      setStatus(`ALPER hazır (${not})`, "ok");
+      return beyin;
     }
 
-    async function restoreBrainFromCache() {
-      if (!AlperBeyin) return null;
-      const cached = loadBrainCache();
-      if (!cached) return null;
-      const t0 = performance.now();
-      brain = AlperBeyin.yukle_json(cached.model_json);
-      vocab = cached.vocab;
-      const ms = performance.now() - t0;
-      const meta = {
-        fromCache: true,
-        ms,
-        final_accuracy: cached.final_accuracy || 0,
-        sample_count: cached.sample_count,
-        input_dim: cached.input_dim || brain.girdi_boyutu(),
-        output_dim: cached.output_dim || brain.cikti_boyutu(),
-      };
-      if (cached.metrics?.length) updateChart(cached.metrics, "ALPER önbellek");
-      else {
-        document.getElementById("m-epoch").textContent = "cache";
-        document.getElementById("m-loss").textContent = "—";
-        document.getElementById("m-acc").textContent = `${((meta.final_accuracy || 0) * 100).toFixed(1)}%`;
-      }
-      applyBrainReadyUi(meta);
-      console.info("[ALPER] cache restore", ms.toFixed(1), "ms");
-      return meta;
+    /** Arka plan işçisinde eğitir; işçi açılamazsa sayfada eğitir. */
+    function arkaPlandaEgit(ogretilen) {
+      return new Promise((coz, reddet) => {
+        const yedek = () => {
+          try { coz(beyinEgit(AlperBeyin, ogretilen)); } catch (e) { reddet(e); }
+        };
+        let isci;
+        try {
+          isci = new Worker(new URL("./egitim_iscisi.js", import.meta.url), { type: "module" });
+        } catch { yedek(); return; }
+        isci.onmessage = ({ data }) => {
+          isci.terminate();
+          if (data.beyin) coz(data.beyin); else reddet(new Error(data.hata));
+        };
+        isci.onerror = () => { isci.terminate(); yedek(); };
+        isci.postMessage({ ogretilen });
+      });
     }
 
     async function trainAlperBrain(opts = {}) {
       if (!AlperBeyin) throw new Error("AlperBeyin WASM yok");
-      const force = !!opts.force;
-      if (!force) {
-        const restored = await restoreBrainFromCache();
-        if (restored) return { ...restored, metrics: [], cached: true };
-      } else {
+      const ogretilen = loadTaught();
+      const hash = parmakIzi(ogretilen);
+      if (!opts.force) {
+        // Bozuk ya da eski bir kayıt sayfayı durdurmasın: sıradaki kaynağa geç
+        try {
+          const kayit = loadBrainCache();
+          if (kayit?.hash === hash) return beyniYukle(kayit, "önbellek");
+        } catch (e) { console.warn("[ALPER] önbellek okunamadı", e); }
         clearBrainCache();
+        try {
+          const res = ogretilen.length ? null : await fetch(BRAIN_URL.href, { cache: "no-cache" });
+          const hazir = res?.ok ? await res.json() : null;
+          if (hazir?.hash === hash) return beyniYukle(hazir, "hazır");
+        } catch (e) { console.warn("[ALPER] hazır ağırlıklar yüklenemedi", e); }
       }
-      const allDocs = allTrainingDocs();
-      vocab = buildVocabulary(allDocs);
-      const { x, y } = buildTrainingMatrices(vocab);
-      brain = new AlperBeyin(vocab.length, INTENTS.length);
+      brainMeta.textContent = `Eğitiliyor… ${datasetStats().total + ogretilen.length} örnek · batch=${AYAR.batch} · epoch=${AYAR.epoch}`;
+      setStatus("ALPER beyni arka planda eğitiliyor…");
       const t0 = performance.now();
-      brainMeta.textContent = `Eğitiliyor… ${x.length} örnek · batch=${TRAIN_BATCH} · epoch=${TRAIN_EPOCHS}`;
-      setStatus("ALPER beyni eğitiliyor…");
-      const sonuc = brain.egit(JSON.stringify(x), JSON.stringify(y), TRAIN_EPOCHS, TRAIN_BATCH);
-      const ms = performance.now() - t0;
-      updateChart(sonuc.metrics || [], "ALPER v3 beyni");
-      let modelJson = null;
-      try { modelJson = brain.model_json(); } catch (e) { console.warn(e); }
-      if (modelJson) {
-        saveBrainCache({
-          hash: brainFingerprint(),
-          version: ALPER_VERSION,
-          intentCount: INTENTS.length,
-          vocab,
-          model_json: modelJson,
-          final_accuracy: sonuc.final_accuracy || 0,
-          sample_count: sonuc.sample_count,
-          input_dim: sonuc.input_dim,
-          output_dim: sonuc.output_dim,
-          metrics: (sonuc.metrics || []).filter((_, i, arr) => i % 10 === 0 || i === arr.length - 1),
-          savedAt: Date.now(),
-        });
-      }
-      applyBrainReadyUi({
-        fromCache: false,
-        ms,
-        final_accuracy: sonuc.final_accuracy || 0,
-        sample_count: sonuc.sample_count,
-        input_dim: sonuc.input_dim,
-        output_dim: sonuc.output_dim,
-      });
-      return sonuc;
+      const beyin = await arkaPlandaEgit(ogretilen);
+      saveBrainCache(beyin);
+      return beyniYukle(beyin, "eğitim", performance.now() - t0);
     }
 
     function classifyIntent(text) {
-      if (!brain || !vocab.length) return null;
-      const { vector, oovRatio, tokenCount, knownCount } = vectorize(text, vocab);
-      const raw = brain.niyet_tahmin(JSON.stringify(vector));
-      const r = typeof raw === "string" ? JSON.parse(raw) : raw;
+      if (!brain) return null;
+      const v = vektor(text);
+      const r = JSON.parse(brain.niyet_tahmin(JSON.stringify(v)));
+      // Hiçbir parçası tanınmayan cümlede ağ yalnız sapma değerlerini söyler
+      const bos = v.every((x) => x === 0);
       return {
         intent: INTENTS[r.intent_index] || INTENTS[0],
-        confidence: r.confidence || 0,
+        confidence: bos ? 0 : r.confidence || 0,
         probabilities: r.probabilities || [],
-        oovRatio, tokenCount, knownCount,
       };
     }
 
@@ -1149,21 +1099,21 @@
       return /^(selam|selamlar|merhaba|merhabalar|hey|hi|hello|gunaydin|iyi aksamlar|iyi gunler|iyi geceler)(\s+alper)?[!?.]*$/.test(n);
     }
     /** Beynin seçtiği araç niyetinin cümlede bir karşılığı var mı? Araç olmayan niyetler serbest. */
-    function aracaUygun(intent, n) {
-      if (["not_al", "sayac_baslat", "birim_cevir"].includes(intent)) return false;
-      if (intent === "saat_tarih") return /saat|tarih|gun|takvim|zaman|hafta|yil/.test(n);
-      if (intent === "hesaplama") return /\d|hesap|topla|carp|bol|cikar|karekok|yuzde/.test(n);
-      if (intent === "sistem_durumu") return /sistem|durum|rapor|surum|bellek/.test(n);
-      return true;
+    function aracaUygun(intent, metin) {
+      const n = sadelestir(metin);
+      const KANIT = {
+        not_al: /\bnot|defter|hatirlat/,
+        sayac_baslat: /say|sure|timer|countdown|alarm|pomodoro|saniye|dakika|\bsn\b|\bdk\b/,
+        birim_cevir: /\d/,
+        saat_tarih: /saat|tarih|gun|takvim|zaman|hafta|yil|\bay|clock|kacta|saniye|su an/,
+        hesaplama: /\d|hesap|topla|carp|bol|cikar|karekok|yuzde/,
+        sistem_durumu: /sistem|durum|rapor|surum|hafiza|saglik|status|health|check|ping|alive|online|hazir|calisi|yuklu|wasm|vocab|niyet|beyin|ogretilen|profil|telemet|accuracy|loss|intent|versiyon|v3/,
+      };
+      return !KANIT[intent] || KANIT[intent].test(n);
     }
     /** Beynin tanımadığı cümle. Sorulmadan hiçbir siteye gönderilmez. */
     function bilinmeyenCumle(classified, text) {
-      if (!classified || ["web_arastirma", "haber_gundem", "doviz_kuru"].includes(classified.intent)) return false;
-      if (isPureGreeting(text) || lookupArticle(text)) return false;
-      const lowConf = classified.confidence < CONFIDENCE_GATE;
-      const mostlyOov = classified.tokenCount > 0 && classified.oovRatio >= 0.55;
-      if ((lowConf || mostlyOov) && looksLikeQuestionOrTopic(text)) return true;
-      return lowConf && mostlyOov && classified.tokenCount >= 2;
+      return classified.confidence < GUVEN_ESIGI && !isPureGreeting(text) && !lookupArticle(text);
     }
 
     /**
@@ -1770,7 +1720,6 @@
     ];
 
     async function handleIntent(intent, confidence, text, meta = {}) {
-      const oovNote = meta.oovRatio != null ? ` · OOV %${(meta.oovRatio * 100).toFixed(0)}` : "";
       // Rozet güveni = Softmax vektöründeki aynı niyet indeksi (override sonrası senkron)
       const intentIdx = INTENTS.indexOf(intent);
       const probs = meta.probs || pendingSoftmax || [];
@@ -1779,14 +1728,14 @@
         : confidence;
       pendingResolvedIntent = intent;
       const badges = [
-        { text: `[Niyet: ${intent} · Güven: %${(syncedConf * 100).toFixed(1)}${oovNote}]` },
+        { text: `[Niyet: ${intent} · Güven: %${(syncedConf * 100).toFixed(1)}]` },
       ];
       memory.push({ role: "user", text, intent, confidence: syncedConf, t: Date.now() });
       let chips = followUpChips(intent);
       const greetName = greetSuffix();
 
       if (intent === "selamlama") {
-        addBubble("bot", `Selam${greetName}!\n\nBen **ALPER v${ALPER_VERSION}** — \`alper_beyin.js\` + turk WASM.\n- **${INTENTS.length} niyet** · 1000+ örnek · ${Object.keys(ARTICLES).length}+ makale\n- Unigram+bigram TF-IDF → MLP \`64→32→${INTENTS.length}\`\n- Harici LLM yok — niyet ağı tarayıcınızda çalışır\n\nNasıl yardımcı olayım?`, { badges, chips });
+        addBubble("bot", `Selam${greetName}!\n\nBen **ALPER v${ALPER_VERSION}** — \`alper_beyin.js\` + turk WASM.\n- **${INTENTS.length} niyet** · 1000+ örnek · ${Object.keys(ARTICLES).length}+ makale\n- Sözcük + harf parçası TF-IDF → MLP \`64→32→${INTENTS.length}\`\n- Harici LLM yok — niyet ağı tarayıcınızda çalışır\n\nNasıl yardımcı olayım?`, { badges, chips });
         setDialogContext(intent, "selamlama");
       } else if (intent === "hal_hatir") {
         addBubble("bot", `Teşekkürler${greetName} — yerel WASM, yorulmam.\n- Beyin: ${brain ? "eğitilmiş" : "yok"}\n- Motor: ${engineRunner ? "yüklü" : "bekliyor"}\n- Profil: **${displayName()}**\n\nSizin gününüz nasıl?`, { badges, chips });
@@ -1807,7 +1756,7 @@
           `**Ben ALPER v${ALPER_VERSION}.**\n` +
           `- Üretici: **SphereX Labs**\n` +
           `- Motor: Rust \`turk-ml-framework\` → **WASM**\n` +
-          `- Beyin: **TF-IDF** (uni+bi) → Sequential **MLP** · **${INTENTS.length} niyet**\n` +
+          `- Beyin: **TF-IDF** (sözcük + harf parçaları) → Sequential **MLP** · **${INTENTS.length} niyet**\n` +
           `- Yerel makaleler: **${Object.keys(ARTICLES).length}+**\n` +
           `- **Harici LLM / OpenAI / ChatGPT / Groq yok** — sıfır bulut çıkarım API’si`;
         if (/chatgpt|gpt|openai|claude|gemini|llm mi|dis api|harici api|bulut model/.test(nKim)) {
@@ -1819,14 +1768,14 @@
             `- Üretici metin modeli değilim; bilmediğim cümleyi alttan **öğretebilirsiniz**`;
         } else if (/hangi model|model kullan|ne model|hangi ag|hangi ağ|hangi mimari/.test(nKim)) {
           body =
-            `**Model:** yerli Sequential **MLP** + **TF-IDF** (unigram+bigram).\n` +
+            `**Model:** yerli Sequential **MLP** + **TF-IDF** (sözcük + harf parçaları).\n` +
             `- Katmanlar tipik: \`vocab → 64 → 32 → ${INTENTS.length}\` (Softmax/CE)\n` +
             `- Çalıştırma: **Rust → WASM** (\`TurkWasmRunner\` / \`AlperBeyin\`)\n` +
             `- Dış model ID’si yok; sürüm: **ALPER v${ALPER_VERSION}**`;
         } else if (/nasil calisiyorsun|nasıl çalışıyorsun|beynin nasil|nasil egit|pipeline/.test(nKim)) {
           body =
             `**Nasıl çalışırım**\n` +
-            `1. Cümlenizi Türkçe tokenize ederim (stem + bigram)\n` +
+            `1. Cümlenizi sözcüklere ve 3-4 harflik parçalara ayırırım\n` +
             `2. TF-IDF ile vektörlerim\n` +
             `3. WASM MLP niyeti seçer (güven skoru)\n` +
             `4. Niyete göre yerel yanıt / döviz / DSL / makale\n` +
@@ -1907,7 +1856,7 @@
         });
         setDialogContext(intent, "dsl_" + kind);
       } else if (intent === "hiperparametre_ayar") {
-        addBubble("bot", `**Hiperparametreler**\n- XOR: Adam \`lr=0.05\`, MSE, batch=4, ~120 epoch\n- Derin MLP: Adam \`lr=0.03\`, batch=4, sabır=25\n- **ALPER beyni:** Adam \`lr=0.035\`, batch=**16**, epoch=**110**, CE+Softmax\n- Kayıp salınıyorsa lr’yi yarıya indirin`, { badges, chips });
+        addBubble("bot", `**Hiperparametreler**\n- XOR: Adam \`lr=0.05\`, MSE, batch=4, ~120 epoch\n- Derin MLP: Adam \`lr=0.03\`, batch=4, sabır=25\n- **ALPER beyni:** Adam \`lr=${AYAR.ogrenmeOrani}\`, batch=**${AYAR.batch}**, epoch=**${AYAR.epoch}**, CE+Softmax\n- Kayıp salınıyorsa lr’yi yarıya indirin`, { badges, chips });
         setDialogContext(intent, "hiperparametre");
       } else if (intent === "egitim_teshis") {
         const m = context.lastModelMetrics;
@@ -2018,11 +1967,11 @@
         const st = datasetStats();
         const taughtN = loadTaught().length;
         const notesN = loadNotes().length;
-        addBubble("bot", `**Sistem raporu**${greetName}\n- WASM: ${ready ? "hazır" : "yok"}\n- ALPER v${ALPER_VERSION}: ${brain ? "eğitilmiş" : "yok"} (vocab=${vocab.length})\n- Niyet: **${st.intents}** · Örnek: **${st.total}** · Yerel makale: **${st.articles}**\n- Bilgi bankası: **${kbReady ? kbArticles.length : "yükleniyor…"}** kart\n- Öğretilen: **${taughtN}** · Notlar: **${notesN}**\n- Motor: ${engineRunner ? `var (girdi=${engineRunner.girdi_boyutu()})` : "yok"}\n- Profil: **${displayName()}**${profile.role ? ` · ${profile.role}` : ""}\n- lastIntent: \`${context.lastIntent || "—"}\` · lastConcept: \`${context.lastConcept || "—"}\`\n- Harici LLM: **yok**`, { badges, chips });
+        addBubble("bot", `**Sistem raporu**${greetName}\n- WASM: ${ready ? "hazır" : "yok"}\n- ALPER v${ALPER_VERSION}: ${brain ? "eğitilmiş" : "yok"} (sözlük=${sozluk.length})\n- Niyet: **${st.intents}** · Örnek: **${st.total}** · Yerel makale: **${st.articles}**\n- Bilgi bankası: **${kbReady ? kbArticles.length : "yükleniyor…"}** kart\n- Öğretilen: **${taughtN}** · Notlar: **${notesN}**\n- Motor: ${engineRunner ? `var (girdi=${engineRunner.girdi_boyutu()})` : "yok"}\n- Profil: **${displayName()}**${profile.role ? ` · ${profile.role}` : ""}\n- lastIntent: \`${context.lastIntent || "—"}\` · lastConcept: \`${context.lastConcept || "—"}\`\n- Harici LLM: **yok**`, { badges, chips });
         setDialogContext(intent, "sistem");
       } else if (intent === "performans_f32_blas") {
         const a = lookupArticle("f32_f64") || lookupArticle("blas");
-        addBubble("bot", (a ? a.body + "\n\n" : "") + `**Kokpit ipucu**\n- Beyin eğitimi: batch=16, ~110 epoch → hedef <1.5s\n- Release + f32 + BLAS/SIMD büyük matmul’da fark eder\n- Vocab/özellik boyutunu şişirmeyin`, { badges, chips });
+        addBubble("bot", (a ? a.body + "\n\n" : "") + `**Kokpit ipucu**\n- Beyin hazır ağırlıklarla açılır; yeniden eğitim arka planda sürer\n- Release + f32 + BLAS/SIMD büyük matmul’da fark eder\n- Vocab/özellik boyutunu şişirmeyin`, { badges, chips });
         setDialogContext(intent, "performans", { lastConcept: a?.key || "blas" });
       } else if (intent === "takip_detay") {
         await handleFollowUp(text, confidence, meta);
@@ -2076,7 +2025,7 @@
         finally { busy = false; sendBtn.disabled = false; }
         return;
       }
-      if (/\b(sayaç|sayac|geri say[iı]m|timer|countdown|zamanlay[iı]c[iı]|pomodoro)\b/i.test(normalizeTr(cmd))) {
+      if (/\b(sayac|geri sayim|timer|countdown|zamanlayici|pomodoro)\b/.test(sadelestir(cmd))) {
         busy = true; sendBtn.disabled = true;
         try { await handleIntent("sayac_baslat", 0.99, cmd, {}); }
         catch (e) { addBubble("bot", String(e?.message || e), { err: true }); }
@@ -2091,7 +2040,8 @@
         return;
       }
 
-      const n = normalizeTr(cmd);
+      // Yalnız a-z: `\b` ı/ş/ğ'yi harf saymaz, «anlatır mısın» içinde «anlat» bulurdu
+      const n = sadelestir(cmd);
       const toksJoined = tokenize(cmd).join(" ");
       let classified = classifyIntent(cmd);
       if (!classified) { addBubble("bot", "Önce ALPER beynini eğitin.", { err: true }); return; }
@@ -2107,7 +2057,7 @@
       ) {
         classified = { ...classified, intent: "kimlik_sohbet", confidence: Math.max(classified.confidence, 0.92) };
       } else if (/^(neden|detay|acikla|açıkla|peki|nasil|nasıl|devam|uygula|dezavantaj|ornek|örnek)\b/.test(n) || classified.intent === "takip_detay") {
-        if (context.lastIntent && classified.confidence < 0.85) {
+        if (context.lastIntent && classified.confidence < GUVEN_ESIGI && sadelestir(cmd).split(" ").length <= 3) {
           classified = { ...classified, intent: "takip_detay", confidence: Math.max(classified.confidence, 0.8) };
         }
       }
@@ -2120,13 +2070,18 @@
           /gunun haber|bugunun haber|bu gunun|ekonomi haber|teknoloji haber/.test(n)) {
         classified = { ...classified, intent: "haber_gundem", confidence: Math.max(classified.confidence, 0.92) };
       } else if (/\b(dolar|euro|doviz|döviz|kur|usd|eur|sterlin|bitcoin|btc|ethereum)\b/.test(n) &&
-                 !/egit|model|dsl|relu|nedir anlat/.test(n)) {
+                 !/egit|model|dsl|relu|nedir anlat|\b(ag|agi|xor|mlp)\b/.test(n)) {
         classified = { ...classified, intent: "doviz_kuru", confidence: Math.max(classified.confidence, 0.9) };
       }
 
       // Local articles first for "<konu> nedir|anlat|açıkla"
       const localArt = lookupArticle(cmd);
-      const conceptAsk = /\b(nedir|ne demek|kimdir|anlat|acikla|açıkla|tarif|hakkinda bilgi|hakkında bilgi|bilgi ver)\b/.test(n);
+      // «sterlin kuru nedir» ve «fıkra anlat» ansiklopedi sorusu değildir
+      const emin = classified.confidence >= GUVEN_ESIGI;
+      const konuNiyeti = ["kavram_aciklama", "rust_mimari_soru", "ansiklopedi_ara", "web_arastirma"].includes(classified.intent);
+      const conceptAsk = /\b(nedir|ne demek|kimdir)\b/.test(n)
+        ? !(emin && ["doviz_kuru", "haber_gundem"].includes(classified.intent))
+        : /\b(anlat|acikla|tarif|hakkinda bilgi|bilgi ver)\b/.test(n) && (konuNiyeti || !emin);
       let yerelKart = false;
       if (localArt && conceptAsk) {
         classified = { ...classified, intent: /ownership|borrow|lifetime|simd|cargo|rust|bindgen/.test(n) ? "rust_mimari_soru" : "kavram_aciklama", confidence: Math.max(classified.confidence, 0.88) };
@@ -2147,9 +2102,7 @@
         // Önce yerel kartlar; yoksa web araması kullanıcının tıklamasına kalır
         if (!kbReady) await loadKnowledgeBank();
         if (!searchKnowledgeBank(cmd)) {
-          lowConfidenceTeachGuide(cmd, {
-            ...classified, confidence: classified.confidence * (1 - classified.oovRatio),
-          });
+          lowConfidenceTeachGuide(cmd, classified);
           pendingSoftmax = null;
           pendingResolvedIntent = null;
           return;
@@ -2161,46 +2114,9 @@
       // Softmax 1. bar = nihai niyet (override’lardan sonra)
       pendingResolvedIntent = classified.intent;
 
-      const safeIntents = new Set([
-        "selamlama", "hal_hatir", "vedalasma", "tesekkur", "mizah_sohbet", "kimlik_sohbet",
-        "kullanici_hafiza", "saat_tarih", "hesaplama", "doviz_kuru", "haber_gundem",
-        "sistem_durumu", "web_arastirma", "kavram_aciklama", "rust_mimari_soru", "takip_detay",
-        "not_al", "sayac_baslat", "ansiklopedi_ara", "birim_cevir",
-      ]);
-      const mostlyOov = classified.tokenCount > 0 && classified.oovRatio >= 0.55;
-      // Araç komutları yukarıda ayrıştırıldı. Buraya kalan bir cümleyi beyin yine de bir araca
-      // yolluyorsa ve çoğu kelimeyi tanımıyorsa («bana bir şiir yaz») bilmiyordur.
-      if (mostlyOov && !aracaUygun(classified.intent, n)) {
-        lowConfidenceTeachGuide(cmd, {
-          ...classified, confidence: classified.confidence * (1 - classified.oovRatio),
-        });
-        pendingSoftmax = null;
-        pendingResolvedIntent = null;
-        return;
-      }
-      if (
-        !yerelKart &&
-        classified.confidence < CONFIDENCE_GATE &&
-        !safeIntents.has(classified.intent) &&
-        !isPureGreeting(cmd) &&
-        !localArt &&
-        (mostlyOov || classified.confidence < 0.55)
-      ) {
-        lowConfidenceTeachGuide(cmd, classified);
-        pendingSoftmax = null;
-        pendingResolvedIntent = null;
-        return;
-      }
-      if (
-        !yerelKart &&
-        classified.confidence < 0.45 &&
-        !isPureGreeting(cmd) &&
-        !localArt &&
-        classified.intent !== "web_arastirma" &&
-        classified.intent !== "doviz_kuru" &&
-        classified.intent !== "haber_gundem" &&
-        classified.intent !== "kimlik_sohbet"
-      ) {
+      // Araç komutları yukarıda ayrıştırıldı. Buraya kalan bir cümleyi beyin, karşılığı olmayan
+      // bir araca yolluyorsa ya da emin değilse uydurmaz.
+      if (!aracaUygun(classified.intent, cmd) || (!yerelKart && bilinmeyenCumle(classified, cmd))) {
         lowConfidenceTeachGuide(cmd, classified);
         pendingSoftmax = null;
         pendingResolvedIntent = null;
@@ -2210,7 +2126,6 @@
       busy = true; sendBtn.disabled = true;
       try {
         await handleIntent(classified.intent, classified.confidence, cmd, {
-          oovRatio: classified.oovRatio,
           probs: classified.probabilities,
         });
       } catch (e) {
@@ -2235,7 +2150,7 @@
       if (busy) return;
       busy = true; retrainBtn.disabled = true; teachBtn.disabled = true;
       try {
-        addBubble("bot", `ALPER v${ALPER_VERSION} yeniden eğitiliyor (batch=${TRAIN_BATCH}, epoch=${TRAIN_EPOCHS})…`);
+        addBubble("bot", `ALPER v${ALPER_VERSION} yeniden eğitiliyor (batch=${AYAR.batch}, epoch=${AYAR.epoch})…`);
         const s = await trainAlperBrain({ force: true });
         addBubble("bot", `Yeniden eğitim tamam. Eğitim doğruluğu **%${((s.final_accuracy || 0) * 100).toFixed(1)}**.`);
       } catch (e) { addBubble("bot", String(e?.message || e), { err: true }); }
@@ -2323,8 +2238,8 @@
         teachBtn.disabled = false;
         const st = datasetStats();
         const taughtN = loadTaught().length;
-        setStatus("WASM yüklendi — beyin eğitiliyor…", "ok");
-        addBubble("bot", `Merhaba${greetSuffix()}. Ben **ALPER v${ALPER_VERSION}**.\n\n- ${st.intents} niyet · ${st.total} örnek · yerleşik ${st.articles} makale\n- Bilgi bankası: asenkron (≥150 kart) · not/sayaç/birim\n- Öğretilen (kalıcı): **${taughtN}**\n- Mini-batch ${TRAIN_BATCH} · ${TRAIN_EPOCHS} epoch`);
+        setStatus("WASM yüklendi — beyin açılıyor…", "ok");
+        addBubble("bot", `Merhaba${greetSuffix()}. Ben **ALPER v${ALPER_VERSION}**.\n\n- ${st.intents} niyet · ${st.total} örnek · yerleşik ${st.articles} makale\n- Bilgi bankası: asenkron (≥150 kart) · not/sayaç/birim\n- Öğretilen (kalıcı): **${taughtN}**\n- Mini-batch ${AYAR.batch} · ${AYAR.epoch} epoch`);
         await trainAlperBrain({ force: false });
         addBubble("bot", `Beyin hazır. Deneyin:\n- «Kuantum bilgisayar nedir» · «Not al: Yarın modeli eğit»\n- «10 saniye sayaç başlat» · «16 gb kaç mb»\n- «XOR DSL üret» → **▶ Motoru Bu Kodla Eğit**`, {
           chips: [

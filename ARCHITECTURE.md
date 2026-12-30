@@ -173,7 +173,10 @@ Yazılımsal sürücüler (lavapipe, WARP) gerçek GPU sayılmaz; yalnızca test
 `src/alper.rs` (yalnızca masaüstü): Türkçe metin → TF-IDF (unigram + bigram) → `Sequential`
 MLP → niyet ve güven. Ağırlıklar `~/.turk/alper_brain.bin`'de önbelleğe alınır. Tarayıcıdaki
 Kokpit sayfası kendi JavaScript niyet verisini (`kokpit/alper_beyin.js`,
-`kokpit/bilgi_bankasi.json`) kullanır. Harici bir dil modeli çağrılmaz.
+`kokpit/bilgi_bankasi.json`) ve hazır ağırlıklarını (`kokpit/beyin.json`) kullanır. Özellikler ve
+eğitim `kokpit/niyet_beyni.js`'tedir; cümle öğretilince ağ arka plan işçisinde yeniden eğitilir.
+Cümleler ya da bu dosya değişince ağırlıklar `node kokpit/_beyin_uret.mjs` ile yeniden üretilir;
+CI eski ağırlığı reddeder. Harici bir dil modeli çağrılmaz.
 
 ## Göktürk Kokpit (`crates/turk-sistem/`)
 

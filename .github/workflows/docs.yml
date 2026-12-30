@@ -58,7 +58,7 @@ jobs:
           eksik=0
           for sayfa in playground kokpit; do
             cd "$GITHUB_WORKSPACE/target/doc/$sayfa"
-            yollar=$(grep -oE '<script src="[^"]+"|(from|import\() ?"\.[^"]+"' index.html | cut -d'"' -f2 | grep -v '^http')
+            yollar=$(grep -oE '<script src="[^"]+"|(from|import\(|URL\() ?"\.[^"]+"' index.html | cut -d'"' -f2 | grep -v '^http')
             [ -n "$yollar" ] || { echo "::error::$sayfa/index.html içinde yerel dosya yolu bulunamadı"; eksik=1; }
             for yol in $yollar; do
               [ -s "$yol" ] || { echo "::error::$sayfa/index.html → $yol yok"; eksik=1; }

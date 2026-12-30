@@ -28,6 +28,7 @@ TÜRK, Türkçe kullanarak yapay sinir ağları oluşturmanızı, eğitmenizi ve
 ```text
 kokpit/                 →  ALPER sohbet + Softmax + araçlar + WASM panel
 kokpit/bilgi_bankasi.json →  asenkron teknik bilgi kartları
+kokpit/beyin.json       →  ALPER'in hazır ağırlıkları (`node kokpit/_beyin_uret.mjs` üretir)
 playground/             →  .turk editör + grafik + decision boundary
 ```
 
