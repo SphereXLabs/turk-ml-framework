@@ -28,7 +28,10 @@ eframe = "0.38"
 egui_plot = "0.39"
 rfd = "0.18"
 
-sysinfo = "0.30"
+# `multithread` (varsayılan) kapalı: Windows'ta süreç yenilemesini normal öncelikli rayon
+# iş parçacıklarına dağıtıyordu. İşlemci doluyken Vekil'in yükseltilmiş önceliği bu yüzden işe
+# yaramıyor, yenileme 8 sn'ye kadar uzuyordu. Yenileme artık çağıran iş parçacığında çalışır.
+sysinfo = { version = "0.30", default-features = false }
 tokio = { version = "1.0", features = ["full"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 cpal = "0.15"
