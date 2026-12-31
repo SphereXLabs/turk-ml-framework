@@ -73,6 +73,8 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./target/doc
           force_orphan: true
+          # force_orphan dalı her yayında sıfırlar; CNAME burada yazılmazsa özel alan adı düşer
+          cname: turk.sinankaradayi.com
           enable_jekyll: false
           user_name: SphereXLabs
           user_email: turkdilmodeli@gmail.com
