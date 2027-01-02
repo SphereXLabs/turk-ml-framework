@@ -113,6 +113,16 @@ jobs:
         with:
           path: ./artifacts
 
+      # İndirilen dosyanın bozulmadığını denetlemek için: sha256sum -c SHA256SUMS
+      - name: SHA-256 özetleri
+        run: |
+          set -euo pipefail
+          mkdir -p ozet
+          find artifacts -type f -print0 | sort -z | xargs -0 sha256sum \
+            | sed -E 's#  .*/#  #' > ozet/SHA256SUMS
+          test -s ozet/SHA256SUMS
+          cat ozet/SHA256SUMS
+
       - name: Sürüm Oluştur
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
@@ -133,6 +143,7 @@ jobs:
           prerelease: ${{ contains(github.ref, '-rc') || contains(github.ref, '-alpha') || contains(github.ref, '-beta') }}
           files: |
             artifacts/**/*
+            ozet/SHA256SUMS
             LICENSE
             README.md
             INSTALL.md
