@@ -328,6 +328,22 @@ impl<'a> Ayristirici<'a> {
                 let govde = self.govde(&bas, "tekrarla", hatalar)?;
                 Ok(Deyim::Tekrarla { sayi, govde, satir })
             }
+            // `iken i < 3 { … }`; `iken = 1` atamadır
+            "iken"
+                if !matches!(
+                    self.bak_n(1),
+                    Tur::Sembol("=" | ":" | "." | "+=" | "-=" | "*=" | "/=" | "%=")
+                ) =>
+            {
+                self.ilerle();
+                let kosul = self.ifade()?;
+                let govde = self.govde(&bas, "iken", hatalar)?;
+                Ok(Deyim::Iken {
+                    kosul,
+                    govde,
+                    satir,
+                })
+            }
             "islev" => {
                 self.ilerle();
                 Ok(Deyim::Islev(Rc::new(
@@ -460,20 +476,9 @@ impl<'a> Ayristirici<'a> {
                     Ok(i) => i,
                     Err(e) => return Err(self.bilinmeyen_komut(bas_i, e)),
                 };
-                // Alan ataması: `nokta.x = 5`
-                let ifade = match ifade {
-                    Ifade::Uye(nesne, alan) if matches!(self.bak(), Tur::Sembol("=")) => {
-                        self.ilerle();
-                        let ifade = self.ifade()?;
-                        return Ok(Deyim::AlanAtama {
-                            nesne: *nesne,
-                            alan,
-                            ifade,
-                            satir,
-                        });
-                    }
-                    diger => diger,
-                };
+                if let Some(islec) = self.atama_isleci() {
+                    return self.hedefe_atama(&bas, ifade, islec, satir);
+                }
                 if !self.deyim_sonu_mu() {
                     let e = self.hata_burada("Beklenmeyen ifade devamı");
                     return Err(self.bilinmeyen_komut(bas_i, e));
@@ -484,6 +489,64 @@ impl<'a> Ayristirici<'a> {
                     kaynak: self.parca(bas_i, self.i - 1),
                 })
             }
+        }
+    }
+
+    /// Önündeki atama işleci: `=` için `Some(None)`, `+=` için `Some(Some(Topla))`.
+    fn atama_isleci(&self) -> Option<Option<Islec>> {
+        Some(match self.bak() {
+            Tur::Sembol("=") => None,
+            Tur::Sembol("+=") => Some(Islec::Topla),
+            Tur::Sembol("-=") => Some(Islec::Cikar),
+            Tur::Sembol("*=") => Some(Islec::Carp),
+            Tur::Sembol("/=") => Some(Islec::Bol),
+            Tur::Sembol("%=") => Some(Islec::Mod),
+            _ => return None,
+        })
+    }
+
+    /// `hedef`ten sonrası: `nokta.x = 5`, `liste[0] = 5`, `i += 1`.
+    fn hedefe_atama(
+        &mut self,
+        bas: &Sozcuk,
+        hedef: Ifade,
+        islec: Option<Islec>,
+        satir: usize,
+    ) -> Sonuc<Deyim> {
+        match (&hedef, islec) {
+            (Ifade::Uye(..) | Ifade::Indeks(..), _) => {
+                self.ilerle();
+                let ifade = self.ifade()?;
+                Ok(Deyim::HedefAtama {
+                    hedef,
+                    islec,
+                    ifade,
+                    satir,
+                })
+            }
+            // `i += x` → `i = i + x`
+            (Ifade::Degisken(ad), Some(islec)) => {
+                if DSL_KOMUTLARI.contains(&katla(ad).as_str()) {
+                    return Err(self.hata_at(bas, format!("'{ad}' bir komut adı; değişken olamaz")));
+                }
+                let ad = ad.clone();
+                self.ilerle();
+                let sag = self.ifade()?;
+                self.dugum(self.yukseklik)?;
+                Ok(Deyim::Atama {
+                    ad,
+                    tip: None,
+                    ifade: Ifade::Ikili(islec, Box::new(hedef), Box::new(sag)),
+                    satir,
+                })
+            }
+            (Ifade::Dilim(..), _) => {
+                Err(self
+                    .hata_burada("Dilime atama yapılamaz; öğeleri tek tek atayın (liste[0] = 5)"))
+            }
+            _ => Err(self.hata_burada(
+                "Atamanın solunda bir değişken, öğe (liste[0]) ya da alan (nokta.x) olmalı",
+            )),
         }
     }
 
@@ -806,10 +869,50 @@ impl<'a> Ayristirici<'a> {
         loop {
             let y = self.yukseklik;
             if self.sembol_mu("[") {
-                let indeks = self.ifade()?;
-                self.dugum(y.max(self.yukseklik))?;
+                // `a[i]` ya da dilim: `a[1:3]`, `a[:2]`, `a[1:]`, `a[:]`
+                let bas = if matches!(self.bak(), Tur::Sembol(":")) {
+                    None
+                } else {
+                    Some(Box::new(self.ifade()?))
+                };
+                let mut yuksek = y.max(self.yukseklik);
+                ifade = match bas {
+                    Some(indeks) if !matches!(self.bak(), Tur::Sembol(":")) => {
+                        Ifade::Indeks(Box::new(ifade), indeks)
+                    }
+                    bas => {
+                        self.bekle(":")?;
+                        let son = if matches!(self.bak(), Tur::Sembol("]")) {
+                            None
+                        } else {
+                            let son = self.ifade()?;
+                            yuksek = yuksek.max(self.yukseklik);
+                            Some(Box::new(son))
+                        };
+                        Ifade::Dilim(Box::new(ifade), bas, son)
+                    }
+                };
+                self.dugum(yuksek)?;
                 self.bekle("]")?;
-                ifade = Ifade::Indeks(Box::new(ifade), Box::new(indeks));
+            } else if matches!(
+                ifade,
+                Ifade::Indeks(..)
+                    | Ifade::Cagri { .. }
+                    | Ifade::Yontem { .. }
+                    | Ifade::DegerCagrisi(..)
+            ) && self.sembol_mu("(")
+            {
+                // İşlev değerini çağırma: `islevler[0](3)`, `sec("kare")(3)`
+                let bas = self.su_an().clone();
+                let (argumanlar, adlandirilmis) = self.argumanlar()?;
+                if let Some((a, _)) = adlandirilmis.first() {
+                    return Err(self.hata_at(
+                        &bas,
+                        format!("İşlev değeri adlandırılmış argüman almaz ('{a}')"),
+                    ));
+                }
+                self.dugum(y.max(self.yukseklik))?;
+                ifade = Ifade::DegerCagrisi(Box::new(ifade), argumanlar);
             } else if self.sembol_mu(".") {
                 let ad = match self.bak() {
                     Tur::Ad(a) => a.clone(),

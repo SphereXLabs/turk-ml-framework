@@ -103,6 +103,8 @@ pub struct TurkDil {
     metin_isleyici: Option<MetinIsleyici>,
     /// Son `egit` çağrısında gerçekten çalışan epoch sayısı (erken durdurma dahil)
     son_egitim_epoch: Option<usize>,
+    /// Son `tahmin(...)` çıktısı, örnek örnek
+    son_tahmin: Option<Vec<Vec<f64>>>,
 }
 
 /// Metin modelleri için tokenizer + dizi uzunluğu + sınıf adları.
@@ -134,6 +136,7 @@ impl TurkDil {
             harici_model_bekleniyor: false,
             metin_isleyici: None,
             son_egitim_epoch: None,
+            son_tahmin: None,
         }
     }
 
@@ -153,6 +156,10 @@ impl TurkDil {
     /// Etkin veri setinin adı ve kopyası (`veri = veri_yukle(...)` için).
     /// Statik analizde dosya diskte yoksa `None` döner.
     /// Son eğitimde çalışan epoch sayısını verir ve sıfırlar.
+    pub(crate) fn son_tahmin_al(&mut self) -> Option<Vec<Vec<f64>>> {
+        self.son_tahmin.take()
+    }
+
     pub(crate) fn son_egitim_epoch_al(&mut self) -> Option<usize> {
         self.son_egitim_epoch.take()
     }
@@ -1334,6 +1341,15 @@ impl TurkDil {
             )));
         }
         if kontrol_modu {
+            // Çalışırken sayı listesi döner; denetimde aynı biçimde 0.5'ler
+            let cikti = model
+                .layers
+                .iter()
+                .rev()
+                .map(|k| k.output_size())
+                .find(|&n| n > 0)
+                .unwrap_or(1);
+            self.son_tahmin = Some(vec![vec![0.5; cikti]; satirlar.len()]);
             return Ok(Value::None);
         }
 
@@ -1346,6 +1362,14 @@ impl TurkDil {
         let x = ndarray::Array2::from_shape_vec((satirlar.len(), genislik), veri)
             .map_err(|e| TurkError::ShapeMismatch(format!("tahmin: {e}")))?;
         let cikti = model.predict(&x.view())?;
+
+        self.son_tahmin = Some(
+            cikti
+                .rows()
+                .into_iter()
+                .map(|s| s.iter().map(|v| dtype::to_f64(*v)).collect())
+                .collect(),
+        );
 
         let mut metin = String::new();
         for (girdi_satiri, cikti_satiri) in satirlar.iter().zip(cikti.rows()) {

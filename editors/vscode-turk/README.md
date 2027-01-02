@@ -36,7 +36,7 @@ Paket olarak derlemek için: `npx @vscode/vsce package` (bu klasörde).
 
 ## Kapsam
 
-- Anahtar kelimeler: `eğer`, `değilse`, `her … için`, `tekrarla`, `işlev`, `döndür`, `kır`, `devam`
+- Anahtar kelimeler: `eğer`, `değilse`, `her … için`, `tekrarla`, `iken`, `işlev`, `döndür`, `kır`, `devam`
   (Türkçe karakterli ve karaktersiz yazımlar)
 - Model komutları (`model_olustur`, `katman_ekle`, `derle`, `egit`, …), katmanlar ve
   optimizer'lar, yerleşik işlevler (`yazdir`, `aralik`, …)

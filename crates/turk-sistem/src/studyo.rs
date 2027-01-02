@@ -896,6 +896,8 @@ pub fn isci_ana(argumanlar: &[String]) -> i32 {
             turk::betik::BetikOlay::Yazdir(m) => IsciOlay::Yazdir {
                 metin: m.to_string(),
             },
+            // Stüdyoda klavye girişi yok: betik açıklayıcı hata alır
+            turk::betik::BetikOlay::Girdi { .. } => return,
         };
         yaz(o);
     };

@@ -29,11 +29,30 @@ Son yayımlanan sürüm [0.5.1]'dir.
 
 ### Added
 
+- **Betik dilinin temelleri**:
+  - `iken koşul { … }` döngüsü; `+=`, `-=`, `*=`, `/=`, `%=`.
+  - Öğe atama: `x[0] = 5`, `a["y"] = 2`, `m[1][0] += 1`, `ayar.epoch = 30`. Listeler değer
+    olarak kopyalanmaya devam eder: `y = x` sonrasında `x[0] = 9` `y`'yi değiştirmez.
+  - Dilimler: `a[0:2]`, `a[:-1]`, `"çiçek"[1:3]`.
+  - Listeyle hesap: `[1, 2] * 2`, `[3, 4] - [1, 2]` öğe öğe (`+` iki listeyi birleştirir).
+  - İşlevler değer olarak verilir: `uygula(kare, 3)`, `[kare, karekok][0](5)`; tipi `İşlev`.
+  - `rastgele()`, `rastgele(1, 6)`, `rastgele(liste)` (`tohum` ile yinelenir) ve `girdi("Ad: ")`.
+  - `turk denetle`, tip denetimi, `turk bicimle` ve VS Code eklentisi bunları tanır. Eklenti
+    artık `dene`, `yakala`, `kullan`, `yapı`, `tohum` ve `onnx_ice_aktar`ı da renklendirir.
 - **Metin üreten model**: `dil_verisi_yukle("dosya.txt")` düz metinden sözlük ve "önceki birimler →
   sonraki birim" örnekleri kurar, `metin_uret("başlangıç", uzunluk=…, sicaklik=…)` eğitilen modele
   metni tamamlatır. Var olan katmanlar yeter; `turk check` son katmanın sözlükle uyumunu denetler.
 - **Ders 5** (`docs/egitim/05_metin_uretme.md`): 934 ilçe adıyla (`examples/veri/ilceler.txt`,
   Wikidata, CC0) yeni yer adları üreten küçük bir LSTM.
+
+### Changed
+
+- **`t = model.tahmin(...)` ve `t = tahmin(...)` artık sayı verir** (metin yerine her örnek için
+  çıktıların listesi): `t[0][0] > 0.5` yazılabilir. Satır başına yazılan `tahmin(...)` eskisi gibi
+  tabloyu gösterir.
+- `rastgele` ve `girdi` yerleşik adlar oldu; aynı adda kendi işlevi olan betik adı değiştirmelidir
+  (aynı adlı değişkenler etkilenmez).
+- Rust: `BetikOlay`a `Girdi` eklendi; olayları `match` ile tüketen kod bu dalı işlemelidir.
 
 ### Fixed
 

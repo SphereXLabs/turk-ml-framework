@@ -46,13 +46,7 @@ Başlamadan önce issue'ya "üstleniyorum" yazın; takıldığınızda sorun.
 
 ## Orta — `help wanted`
 
-### 8. Dikkat katmanına dolgu maskesi
-- **Dosya:** `src/dikkat.rs`
-- **Yapılacak:** Dolgu (kimlik 0) adımlarını softmax'ta `-∞` ile maskeleyin. Katman kimlikleri
-  görmediği için gömme katmanının dolgu bilgisini iletmesi ya da `maske` girdisi gerekir —
-  önce issue'da tasarımı tartışın. Gradyan testleri korunmalı.
-
-### 9. `rand` 0.9 / `ndarray` 0.16 güncellemesi
+### 8. `rand` 0.9 / `ndarray` 0.16 güncellemesi
 - **Sorun:** Dependabot'un `rand` 0.9 PR'ı, `ndarray-rand` ile uyumsuz olduğu için derlenmiyor.
 - **Yapılacak:** `ndarray` 0.16 + uyumlu `ndarray-rand`/`rand` sürümlerine geçiş; tüm testler geçmeli.
 

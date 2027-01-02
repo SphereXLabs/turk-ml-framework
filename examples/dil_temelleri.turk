@@ -1,0 +1,69 @@
+# Dilin temelleri: koşullu döngü, öğe atama, dilim ve işlev değerleri
+
+tohum(7)
+
+# Zar 6 gelene kadar at
+atislar = []
+zar = 0
+iken zar != 6 {
+    zar = rastgele(1, 6)
+    atislar += [zar]
+}
+yazdir("Atışlar:", atislar, "→", uzunluk(atislar), "atış")
+
+# Her sayı kaç kez geldi?
+sayac = {}
+her z için atislar {
+    anahtar = metin(z)
+    eğer değil sayac.icerir(anahtar) {
+        sayac[anahtar] = 0
+    }
+    sayac[anahtar] += 1
+}
+yazdir("Sayaç:", sayac)
+
+# İşlevi değer olarak vermek
+işlev kare(x) {
+    döndür x * x
+}
+
+işlev uygula(f: İşlev, liste) {
+    sonuc = []
+    her x için liste {
+        sonuc += [f(x)]
+    }
+    döndür sonuc
+}
+yazdir(uygula(kare, [1, 2, 3]), uygula(karekok, [4, 9]))
+
+# Veriyi 0-1 aralığına çekmek: listeyle hesap ve dilim
+fiyatlar = [120, 250, 180, 400, 310]
+en_az = min(fiyatlar)
+olcekli = (fiyatlar - en_az) / (maks(fiyatlar) - en_az)
+yazdir("Eğitim:", olcekli[:-1], "Sınama:", olcekli[-1:])
+
+# Eğitim: kayıp yeterince düşene kadar
+model = Model(
+    Katman.Giris(2),
+    Katman.Yogun(8, aktivasyon="tanh"),
+    Katman.Yogun(1, aktivasyon="sigmoid")
+)
+model.derle(Adam(0.05), kayip="ikili_capraz_entropi")
+veri = veri_yukle("xor")
+kayip = 1
+tur = 0
+iken kayip > 0.05 ve tur < 20 {
+    kayip = model.egit(veri, epoch=25, batch=4).son_kayip
+    tur += 1
+}
+
+# Tahmin sonucu sayıdır
+ornekler = [[0, 0], [0, 1], [1, 0], [1, 1]]
+tahminler = model.tahmin(ornekler)
+her i için aralik(4) {
+    eğer tahminler[i][0] > 0.5 {
+        yazdir(ornekler[i], "→ 1")
+    } değilse {
+        yazdir(ornekler[i], "→ 0")
+    }
+}

@@ -102,6 +102,8 @@ impl TurkWasmRunner {
                 }
             }
             BetikOlay::Yazdir(metin) => logs.push(metin.to_string()),
+            // Tarayıcıda klavyeden satır okunamaz: betik açıklayıcı hata alır
+            BetikOlay::Girdi { .. } => {}
         });
         if let Err(e) = sonuc {
             let mesaj = format!("Hata: {e}");
