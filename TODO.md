@@ -11,7 +11,7 @@ sürümü değildir ([ADR 0001](docs/adr/0001-yol-haritasi-ve-crate-surumleri.md
   erken durdurma, tembel CSV akışı, `turk check`.
 - **Katman genişletme:** Conv2D, MaxPool2D, Flatten, BatchNorm; MNIST CNN örneği;
   ONNX JSON dışa aktarma; Python paketi; Model Zoo; GUI; WASM demosu.
-- **Faz 3 — Türkçe NLP:** RNN / LSTM / GRU, tek başlıklı öz-dikkat, Türkçe BPE
+- **Faz 3 — Türkçe NLP:** RNN / LSTM / GRU, öz-dikkat, Türkçe BPE
   tokenizer, 600 yorumluk duygu veri seti (0.5.0 ile yayımlandı); 60 bin gerçek film
   yorumuyla eğitilip sabit test kümesinde ölçülen örnek (#57).
 - **Donanım:** paralel CPU, CUDA (cuBLAS), taşınabilir GPU (wgpu: Vulkan / DX12 /

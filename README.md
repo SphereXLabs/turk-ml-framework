@@ -385,7 +385,7 @@ Kaynak: `src/lib.rs` re-export’ları + `KatmanKayit::varsayilan()` / `Activati
 | `gommeli` / `Embedding` | Gömme |
 | `evrisim1d` / `Conv1D` | 1D evrişim |
 | `rnn` · `lstm` · `gru` / `rnn::Tekrarlayan` | Tekrarlayan katmanlar (BPTT) |
-| `dikkat` / `dikkat::OzDikkat` | Tek başlıklı öz-dikkat |
+| `dikkat` / `dikkat::OzDikkat` | Öz-dikkat (çok başlıklı, maskeli olabilir) |
 | `conv2d` / `Conv2D` | 2D evrişim |
 | `maxpool` / `MaxPool2D` | Maksimum havuzlama |
 | `flatten` / `Flatten` | Düzleştirme |
