@@ -20,6 +20,12 @@ Son yayımlanan sürüm [0.5.1]'dir.
 - Bağımlılıklar her gün bilinen güvenlik açıklarına karşı taranır (`guvenlik.yml`); önceden yalnız
   kod gönderilince taranıyordu. Dependabot artık Rust paketlerini de izler.
 - Sürüm sayfasındaki dosyaların SHA-256 özetleri `SHA256SUMS` dosyasında yayımlanır.
+- **Kokpit: refaktör ve otomatik onarım önce farkı gösterir.** Değişiklik onaydan sonra üretiliyordu;
+  şimdi onay penceresi eklenecek ve silinecek satırları gösterir ve yalnız onaylanan fark yazılır.
+  Onarım düzeltmeleri ayrıca onaylanır. Dosya bu arada değiştiyse hiçbir şey yazılmaz.
+- **Kokpit: yarım kalan değişiklik geri alınabilir.** Kokpit refaktör ya da onarım sırasında
+  kapanırsa dosyalar yarım kalıyordu; sonraki açılışta geri almayı önerir. Bu sırada başka bir
+  programın değiştirdiği dosya ezilmez.
 
 ### Added
 
@@ -37,6 +43,10 @@ Son yayımlanan sürüm [0.5.1]'dir.
 - **`turk denetle` CSV'nin bütün satırlarını okur**: boş ya da sayı olmayan hücre ve eksik sütun
   artık eğitimde değil denetimde, satır numarasıyla bildirilir. Başlıksız ve BOM'lu (Excel) CSV
   eğitimde «sayısal olmayan hücre» hatası vermiyor.
+- **Kokpit: `kod_yaz` ekleme hedefi (`enjekte_hedef`) yok sayılıyordu**; kod hedefin altına
+  eklenmek yerine dosyanın tamamının yerine yazılıyordu.
+- **Kokpit: otomatik onarım eksik `;` işaretini bir sonraki satıra koyuyordu**; derleyicinin
+  gösterdiği asıl satır artık kullanılıyor. Proje denetimi de hatayı doğru satırla bildirir.
 - **Kokpit (macOS): süreçlerin işlemci kullanımı hep %0 ölçülüyordu**; aday listesi boş kalıyordu.
 - **Kokpit: yük uyarısı daha erken geliyor** — Windows'ta (8 çekirdek, %100 yük) uyarı yük
   başladıktan 37-52 sn sonra geliyordu. Ölçüm izi üç nedeni gösterdi: uyarıdan önceki ayrı süreç taraması

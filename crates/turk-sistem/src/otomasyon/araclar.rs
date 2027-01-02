@@ -1,10 +1,10 @@
 //! TÜRK araç (tool calling) kaydı — JSON ve doğal dil → sistem eylemleri.
 
-use super::derleyici::otonom_derle_rapor;
+use super::degisiklik::{DegisiklikPlani, PlanTuru};
+use super::derleyici::{degisikligi_uygula, onarim_oner};
 use super::guvenlik::{self, harf_duyarsiz_bul, kucuk_harf, Onay};
 use super::kod_ustasi::{self, kod_yaz_uygula};
 use super::notlar::hafiza_tara_ozet;
-use super::refaktor::proje_refaktor_yurut;
 use super::sistem::{
     dosya_olustur, dosya_yaz, dosyalari_listele, proje_derle, proje_kontrol, sistem_durumu,
     terminal_komutu_calistir,
@@ -80,10 +80,15 @@ pub enum AracKomut {
         yol: String,
         uyarilari_temizle: bool,
     },
+    /// Refaktör isteği. Doğrudan çalıştırılmaz: asistan onay istemeden önce
+    /// `DegisiklikUygula` planına çevirir ve kullanıcı farkı görür.
     ProjeRefaktor {
         yol: String,
         istek: String,
     },
+    /// Farkı gösterilen dosya değişikliği (refaktör, otomatik onarım, yarım işlemi geri alma).
+    /// Yalnız kütüphane kurar; JSON'dan ya da metinden üretilemez.
+    DegisiklikUygula(Box<DegisiklikPlani>),
 }
 
 impl AracKomut {
@@ -101,6 +106,11 @@ impl AracKomut {
             Self::KodYaz { .. } => "kod_yaz",
             Self::OtonomDerle { .. } => "otonom_derle",
             Self::ProjeRefaktor { .. } => "proje_refaktor",
+            Self::DegisiklikUygula(p) => match p.tur() {
+                PlanTuru::Refaktor => "refaktor_uygula",
+                PlanTuru::Onarim => "onarim_uygula",
+                PlanTuru::Kurtarma => "yarim_islemi_geri_al",
+            },
         }
     }
 
@@ -119,7 +129,8 @@ impl AracKomut {
             | Self::DosyaOlustur { .. }
             | Self::KodYaz { .. }
             | Self::OtonomDerle { .. }
-            | Self::ProjeRefaktor { .. } => true,
+            | Self::ProjeRefaktor { .. }
+            | Self::DegisiklikUygula(_) => true,
         }
     }
 
@@ -172,9 +183,9 @@ impl AracKomut {
                 yol,
                 uyarilari_temizle,
             } => format!(
-                "Otonom derleme döngüsü: {yol} (cargo check + otomatik onarım{})",
+                "Otonom derleme: {yol} (cargo check, derleme betikleri dahil; onarım{} ayrıca onaya sunulur)",
                 if *uyarilari_temizle {
-                    ", uyarı temizliği"
+                    " ve uyarı temizliği"
                 } else {
                     ""
                 }
@@ -183,6 +194,7 @@ impl AracKomut {
                 "Refaktör: {yol} — {} (dosya düzenlenir, yedeklenir, sonra derlenir)",
                 kisalt(istek)
             ),
+            Self::DegisiklikUygula(p) => p.ozet().to_string(),
         }
     }
 
@@ -195,6 +207,7 @@ impl AracKomut {
             Self::DosyaYaz { icerik, .. }
             | Self::DosyaOlustur { icerik, .. }
             | Self::KodYaz { icerik, .. } => Some(icerik.as_str()),
+            Self::DegisiklikUygula(p) => Some(p.fark()),
             _ => None,
         }
     }
@@ -206,8 +219,8 @@ impl AracKomut {
             Self::DosyaYaz { .. }
                 | Self::DosyaOlustur { .. }
                 | Self::KodYaz { .. }
-                | Self::OtonomDerle { .. }
                 | Self::ProjeRefaktor { .. }
+                | Self::DegisiklikUygula(_)
         )
     }
 
@@ -289,6 +302,15 @@ impl AracKomut {
 /// araçlar çalışır, ötekiler engellenir. Her çağrı denetim kaydına yazılır; onay gerektiren
 /// bir araç için başlangıç kaydı yazılamazsa araç çalıştırılmaz.
 pub fn arac_calistir(arac: &AracKomut, onay: Option<&Onay>) -> Result<String> {
+    arac_calistir_onerili(arac, onay).map(|(metin, _)| metin)
+}
+
+/// `arac_calistir` gibi; aracın önerdiği ve ayrıca onaylanması gereken değişiklik planını da
+/// döndürür.
+pub(crate) fn arac_calistir_onerili(
+    arac: &AracKomut,
+    onay: Option<&Onay>,
+) -> Result<(String, Option<DegisiklikPlani>)> {
     let onay = if arac.onay_gerekir() {
         let Some(onay) = onay else {
             guvenlik::denetim_kaydet("engellendi", arac.etiket(), "kullanıcı onayı yok");
@@ -316,7 +338,7 @@ pub fn arac_calistir(arac: &AracKomut, onay: Option<&Onay>) -> Result<String> {
     let sonuc = arac_calistir_ic(arac);
     if let Some(onay) = onay {
         let durum = match &sonuc {
-            Ok(m) if m.starts_with("Hata:") || m.contains('✗') => "basarisiz",
+            Ok((m, _)) if m.starts_with("Hata:") || m.contains('✗') => "basarisiz",
             Ok(_) => "tamamlandi",
             Err(_) => "hata",
         };
@@ -325,8 +347,8 @@ pub fn arac_calistir(arac: &AracKomut, onay: Option<&Onay>) -> Result<String> {
     sonuc
 }
 
-fn arac_calistir_ic(arac: &AracKomut) -> Result<String> {
-    Ok(match arac {
+fn arac_calistir_ic(arac: &AracKomut) -> Result<(String, Option<DegisiklikPlani>)> {
+    let metin = match arac {
         AracKomut::DosyaListele { yol } => {
             let liste = dosyalari_listele(yol);
             if liste.is_empty() {
@@ -361,6 +383,7 @@ fn arac_calistir_ic(arac: &AracKomut) -> Result<String> {
         AracKomut::WebArama { sorgu } => {
             if hava_sorgusu_mu(sorgu) {
                 return canli_hava_durumu_cek(&sehir_ayikla(sorgu))
+                    .map(|m| (m, None))
                     .map_err(turk::error::TurkError::RuntimeError);
             }
             "Web araması henüz yalnızca hava durumu için aktif. \
@@ -376,11 +399,15 @@ fn arac_calistir_ic(arac: &AracKomut) -> Result<String> {
         AracKomut::OtonomDerle {
             yol,
             uyarilari_temizle,
-        } => otonom_derle_rapor(yol, *uyarilari_temizle),
-        AracKomut::ProjeRefaktor { yol, istek } => {
-            proje_refaktor_yurut(yol, istek).map_err(turk::error::TurkError::RuntimeError)?
+        } => return Ok(onarim_oner(yol, *uyarilari_temizle)),
+        AracKomut::DegisiklikUygula(plan) => return Ok(degisikligi_uygula(plan)),
+        AracKomut::ProjeRefaktor { .. } => {
+            return Err(turk::error::TurkError::RuntimeError(
+                "Güvenlik: refaktör, farkı gösterilmeden çalıştırılmaz.".into(),
+            ))
         }
-    })
+    };
+    Ok((metin, None))
 }
 
 pub fn json_icerik_ayikla(metin: &str) -> Option<AracKomut> {

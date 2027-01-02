@@ -73,14 +73,14 @@ pub const ARAC_YETENEKLERI: &[Yetenek] = &[
     Yetenek {
         arac: "otonom_derle",
         baslik: "Kendi kendini onar",
-        aciklama: "Derler, bulduğu uyarı ve hataları düzeltmeyi dener, yeniden derler.",
+        aciklama: "Derler, hatalar için düzeltme önerir; farkı onaylarsan yazar ve yeniden derler.",
         ornek: "otonom derle",
         kategori: "Proje",
     },
     Yetenek {
         arac: "proje_refaktor",
         baslik: "Kodu incele ve iyileştir",
-        aciklama: "Bir dosyayı inceler, iyileştirme ekler ve projenin hâlâ derlendiğini doğrular.",
+        aciklama: "Bir dosyaya eklenecek değişikliğin farkını gösterir; onaylarsan yazar, derlenmezse geri alır.",
         ornek: "TÜRK, src/lib.rs dosyasını incele ve optimize et",
         kategori: "Kod",
     },
@@ -330,6 +330,8 @@ mod tests {
                 | AracKomut::KodYaz { .. }
                 | AracKomut::OtonomDerle { .. }
                 | AracKomut::ProjeRefaktor { .. } => {}
+                // Kullanıcının çağıramadığı iç adım; kartı olmaz.
+                AracKomut::DegisiklikUygula(_) => {}
             }
         }
         ornekler

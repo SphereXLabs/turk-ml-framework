@@ -58,7 +58,8 @@ Bildirimlere **72 saat** içinde dönüş yapmayı; **7 gün** içinde düzeltme
   needs explicit approval in an approval window (the one exception: a Vekil process list
   shown in the chat can also be approved there with «evet», see below); writes are limited
   to the working root (or `TURK_CALISMA_KOKU`) and the TÜRK data directory, overwritten
-  files are backed up,
+  files are backed up, refactoring and automatic repair show the exact diff before approval
+  and are rolled back if the project does not compile or Kokpit was closed midway,
   shell commands time out after 60 s, and every action is logged to
   `~/.turk/sistem/denetim.jsonl`. Vekil autonomous mode ends processes without asking,
   and only after you confirm it in its own window.
@@ -66,7 +67,8 @@ Bildirimlere **72 saat** içinde dönüş yapmayı; **7 gün** içinde düzeltme
   dosya yazar ve süreç sonlandırır. Her biri onay penceresinde açık onay ister (tek istisna:
   sohbette gösterilen Vekil süreç listesi orada «evet» ile de onaylanabilir, aşağıya bakın);
   yazma çalışma kökü (ya da `TURK_CALISMA_KOKU`) ve TÜRK veri dizini ile sınırlıdır, üzerine
-  yazılan dosyanın yedeği alınır, kabuk komutları 60 saniyede kesilir ve her işlem
+  yazılan dosyanın yedeği alınır, refaktör ve otomatik onarım onaydan önce tam farkı gösterir
+  (proje derlenmezse ya da Kokpit yarıda kapanırsa geri alınır), kabuk komutları 60 saniyede kesilir ve her işlem
   `~/.turk/sistem/denetim.jsonl` denetim kaydına yazılır. Vekil'in otonom modu süreçleri
   sormadan sonlandırır ve yalnızca kendi penceresinde onaylandıktan sonra açılır.
 - Approval is bound to a specific request (ADR-0012). The library creates each request with

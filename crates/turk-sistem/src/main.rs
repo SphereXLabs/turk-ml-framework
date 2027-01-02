@@ -486,6 +486,17 @@ impl TurkSistemGui {
 
         let (vekil_tx, vekil_rx) = SistemVekili::baslat();
         let turk_sistem = Arc::new(Mutex::new(TurkSistem::yeni()));
+        // Önceki oturum bir dosya değişikliğinin ortasında kapandıysa geri alma sorulur.
+        let onay_bekleyen = ekranlar::onay_onizlemesi().or_else(|| {
+            let mut motor = turk_sistem.lock().ok()?;
+            let metin = motor.yarim_kalani_sor()?;
+            loglar.push(format!("[{damga}] ⚠ Yarım kalan işlem bulundu."));
+            if let Ok(mut g) = sohbet.lock() {
+                g.push(("TÜRK".into(), metin));
+            }
+            let (kimlik, pencere) = motor.bekleyen_onay()?;
+            Some(ekranlar::OnayGorunumu::yeni(kimlik, pencere))
+        });
         let semantik_bellek = turk_sistem
             .lock()
             .map(|m| m.semantik_son_hatirlanan())
@@ -521,7 +532,7 @@ impl TurkSistemGui {
             vekil_sohbet_uyarisi: None,
             vekil_otonom_mod: false,
             vekil_otonom_istek: None,
-            onay_bekleyen: ekranlar::onay_onizlemesi(),
+            onay_bekleyen,
             vekil_tx,
             vekil_rx,
             anim_zaman: 0.0,
@@ -1158,6 +1169,8 @@ impl TurkSistemGui {
                 || t.starts_with("✗ [DERLE]")
                 || t.starts_with("▸ [REFAKTÖR]")
                 || t.starts_with("✓ [REFAKTÖR]")
+                || t.starts_with("✗ [REFAKTÖR]")
+                || t.contains("[KURTARMA]")
                 || t.contains("[ZİNCİR]")
                 || t.starts_with("[Plan:")
                 || t.contains("[TÜRK Vekil]")

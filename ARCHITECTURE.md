@@ -200,7 +200,8 @@ ayırmak için ayrı crate'tir. `turk`'e `gui` özelliğiyle bağımlıdır; `sr
 `otomasyon/araclar.rs` 12 aracı `AracKomut` olarak tanımlar ve `arac_calistir` ile
 çalıştırır. `AracKomut::onay_gerekir` aracın onay isteyip istemediğini söyler (dosya listeleme,
 sistem durumu, not arama ve web araması onaysız; terminal, derleme, dosya yazma/oluşturma, kod
-yazma, otonom derleme ve proje refaktörü onaylı). Onay kararını `AsistanBeyni` verir;
+yazma, otonom derleme ve proje refaktörü onaylı). Refaktör ve otomatik onarım önce bir
+`DegisiklikPlani` kurar; onay penceresi bu planın farkını gösterir ve yalnız o yazılır. Onay kararını `AsistanBeyni` verir;
 `arac_calistir` onay gerektiren araçların buraya onaydan sonra geldiğini varsayar.
 
 | Dosya | Rol |
@@ -208,7 +209,8 @@ yazma, otonom derleme ve proje refaktörü onaylı). Onay kararını `AsistanBey
 | `guvenlik.rs` | Yazma yollarının izinli çalışma kökleri altında olması, üzerine yazmadan önce yedek, komut zaman aşımı, denetim kaydı |
 | `sistem.rs` | Dosya, süreç ve sistem metrikleri; terminal komutu ve `cargo` çalıştırma |
 | `kod_ustasi.rs` | Proje dosyası okuma, yazma ve kod enjeksiyonu (`kod_yaz_uygula`) |
-| `refaktor.rs` | Çok dosyalı refaktör (`proje_refaktor_yurut`): kaynak dosyayı değiştirir, bağımlı dosyaları sembol ve modül yolu metin aramasıyla bulur, derleme zincirini çalıştırır |
+| `refaktor.rs` | Refaktör planı (`refaktor_planla`): değişikliği bellekte kurar, olası bağımlı dosyaları sembol ve modül yolu metin aramasıyla bulur; dosyaya yazmaz |
+| `degisiklik.rs` | Onaylanacak değişiklik planı ve farkı; uygulama, derlenmezse geri alma, diskte geri alma günlüğü ve çökme sonrası kurtarma |
 | `derleyici.rs` | `cargo check` JSON çıktısını okuma ve derleme döngüsü |
 | `vekil.rs` | Vekil: arka planda sistem izleme ve süreç sonlandırma önerileri |
 | `notlar.rs`, `web.rs`, `win_cpu.rs` | Not arşivi taraması, hava durumu ve web sorgusu, Windows CPU ölçümü |

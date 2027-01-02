@@ -1,19 +1,15 @@
-//! TÜRK otonom proje refaktörü — çoklu dosya analizi, kod enjeksiyonu ve derleme zinciri.
+//! TÜRK otonom proje refaktörü — dosya analizi ve değişiklik planı.
+//!
+//! Bu modül dosya yazmaz: [`refaktor_planla`] farkı onaya sunulacak planı kurar; yazma,
+//! derleme ve geri alma `derleyici::degisikligi_uygula` işidir.
 
-use super::derleyici::otonom_derle_dongusu_ic;
-use super::kod_ustasi::{
-    cozumle_yol, dosya_oku, dosya_yaz, kod_enjekte_et, DegisiklikKaydi, SatirliMetin,
-};
+use super::degisiklik::{DegisiklikPlani, DosyaDegisikligi, PlanTuru};
+use super::guvenlik;
+use super::kod_ustasi::{cozumle_yol, dosya_oku, kod_ekle, SatirliMetin};
 use super::sistem::proje_kok_dizini;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-
-pub const REFAKTOR_BASLANGIC: &str =
-    "▸ [REFAKTÖR] Dosya analiz ediliyor ve yeni siber fikirler üretiliyor...";
-
-pub const REFAKTOR_BAGIMLI_TARAMA: &str =
-    "▸ [REFAKTÖR] Bağımlı dosyalar taranıyor ve yan etkiler temizleniyor...";
 
 pub const REFAKTOR_BASARI: &str =
     "✓ [REFAKTÖR] Geliştirme tamamlandı ve kararlı şekilde derlendi, hazır!";
@@ -27,114 +23,57 @@ struct RefaktorPlani {
     yorum_temizligi: bool,
 }
 
-/// Tam refaktör hattı: oku → planla → enjekte → bağımlılık tara → otonom derle.
-///
-/// Hat, değiştirdiği her dosyanın (kaynak dosya ve otomatik onarımın dokunduğu dosyalar)
-/// özgün hâlini kaydeder. Herhangi bir adım hata verirse ya da derleme temiz bitmezse
-/// bütün değişiklikler geri alınır; dosyalar refaktör öncesi hâline döner.
-pub(crate) fn proje_refaktor_yurut(yol: &str, kullanici_istek: &str) -> Result<String, String> {
-    refaktor_yurut_ic(yol, kullanici_istek, |bagimlilar, kayit| {
-        otonom_derle_dongusu_ic(".", false, Some(bagimlilar), Some(kayit))
-    })
-}
+/// Özette adı yazılan olası bağımlı dosya sayısı.
+const GOSTERILEN_BAGIMLI: usize = 5;
 
-/// Refaktör hattı; `derle` (olası bağımlılar, değişiklik kaydı) → (log, temiz mi).
-fn refaktor_yurut_ic<F>(yol: &str, kullanici_istek: &str, derle: F) -> Result<String, String>
-where
-    F: FnOnce(&[String], &mut DegisiklikKaydi) -> Result<(String, bool), String>,
-{
-    let mut log = vec![REFAKTOR_BASLANGIC.to_string()];
-    let mut kayit = DegisiklikKaydi::default();
-
-    match refaktor_adimlari(yol, kullanici_istek, &mut log, &mut kayit, derle) {
-        Ok(true) => {
-            log.push(REFAKTOR_BASARI.into());
-            Ok(log.join("\n"))
-        }
-        Ok(false) => {
-            log.push(geri_alma_raporu(
-                &kayit,
-                "Derleme temiz bitmedi; refaktör uygulanmadı",
-            ));
-            Ok(log.join("\n"))
-        }
-        Err(e) => Err(format!(
-            "{e}\n{}",
-            geri_alma_raporu(&kayit, "Refaktör yarıda kaldı")
-        )),
-    }
-}
-
-fn refaktor_adimlari<F>(
-    yol: &str,
-    kullanici_istek: &str,
-    log: &mut Vec<String>,
-    kayit: &mut DegisiklikKaydi,
-    derle: F,
-) -> Result<bool, String>
-where
-    F: FnOnce(&[String], &mut DegisiklikKaydi) -> Result<(String, bool), String>,
-{
-    let icerik = dosya_oku(yol)?;
-    let satir_sayisi = icerik.lines().count();
-    let plan = akil_suzgeci(&icerik, yol, kullanici_istek)?;
-
-    log.push(format!(
-        "▸ [REFAKTÖR] Analiz: {yol} — {satir_sayisi} satır | {}",
-        plan.aciklama
-    ));
-
-    // İlk yazmadan önce özgün hâli kaydet; sonraki her adım buna geri dönebilir.
-    kayit.kaydet(yol)?;
-
-    if plan.yorum_temizligi {
-        let temiz = yorum_satirlari_temizle(&icerik);
-        if temiz != icerik {
-            dosya_yaz(yol, &temiz)?;
-            log.push(format!(
-                "▸ [REFAKTÖR] Gereksiz yorum satırları temizlendi: {yol}"
-            ));
-        }
-    }
-
-    let enjekte_log = kod_enjekte_et(yol, &plan.hedef_satir, &plan.enjekte_kod)?;
-    log.push(enjekte_log.replace("[KOD]", "[REFAKTÖR-KOD]"));
-
-    log.push(REFAKTOR_BAGIMLI_TARAMA.into());
-    let bagimlilar = proje_geneli_tara(yol, &plan.enjekte_kod)?;
-    if bagimlilar.is_empty() {
-        log.push(
-            "▸ [REFAKTÖR] Metin taramasında olası bağımlı dosya bulunamadı — derleme bütün \
-             projeyi kontrol edecek."
-                .into(),
-        );
+/// Refaktörün tam değişiklik planı: oku → planla → bellekte düzenle → bağımlıları tara.
+/// Hiçbir dosyaya yazmaz.
+pub(crate) fn refaktor_planla(yol: &str, istek: &str) -> Result<DegisiklikPlani, String> {
+    let tam = guvenlik::yazma_yolu_dogrula(&cozumle_yol(yol)?)?;
+    let eski = dosya_oku(yol)?;
+    let plan = akil_suzgeci(&eski, yol, istek);
+    let taban = if plan.yorum_temizligi {
+        yorum_satirlari_temizle(&eski)
     } else {
-        log.push(format!(
-            "▸ [REFAKTÖR] {} olası bağımlı dosya (metin taraması, tam liste değil; derleme \
-             bütün projeyi kontrol eder): {}",
+        eski.clone()
+    };
+    let (yeni, _) = kod_ekle(&taban, &plan.hedef_satir, &plan.enjekte_kod)?;
+
+    let bagimlilar = proje_geneli_tara(yol, &plan.enjekte_kod)?;
+    let bagimli_notu = if bagimlilar.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "; olası bağımlı {} dosya (metin taraması): {}{}",
             bagimlilar.len(),
-            bagimlilar.join(", ")
-        ));
-    }
-
-    log.push("▸ [REFAKTÖR] Otonom derleme zinciri başlatılıyor...".into());
-    let (derleme, temiz) = derle(&bagimlilar, kayit)?;
-    log.push(derleme);
-    Ok(temiz)
-}
-
-/// Değişiklikleri geri alır ve sonucu tek satırda anlatır.
-fn geri_alma_raporu(kayit: &DegisiklikKaydi, neden: &str) -> String {
-    if kayit.bos_mu() {
-        return format!("✗ [REFAKTÖR] {neden}; hiçbir dosya değiştirilmemişti.");
-    }
-    match kayit.geri_al() {
-        Ok(dosyalar) => format!(
-            "✗ [REFAKTÖR] {neden}; değişiklikler geri alındı: {}",
-            dosyalar.join(", ")
+            bagimlilar
+                .iter()
+                .take(GOSTERILEN_BAGIMLI)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", "),
+            if bagimlilar.len() > GOSTERILEN_BAGIMLI {
+                "…"
+            } else {
+                ""
+            }
+        )
+    };
+    DegisiklikPlani::yeni(
+        PlanTuru::Refaktor,
+        format!("Refaktör: {yol}"),
+        &format!(
+            "{}; yazılır ve proje derlenir, derlenmezse geri alınır{bagimli_notu}",
+            plan.aciklama
         ),
-        Err(e) => format!("✗ [REFAKTÖR] {neden}; GERİ ALMA TAMAMLANAMADI: {e}"),
-    }
+        vec![DosyaDegisikligi {
+            yol: tam,
+            eski,
+            yeni,
+        }],
+        Some(".".into()),
+    )
+    .ok_or_else(|| "Refaktör bu dosyada bir değişiklik üretmedi.".into())
 }
 
 /// `src/` altındaki dosyaları ayrı bir thread'de tarar; hedef dosyaya referans veriyor
@@ -144,8 +83,8 @@ fn geri_alma_raporu(kayit: &DegisiklikKaydi, neden: &str) -> String {
 /// yolu ya da tanımladığı simge adları dosya metninde geçiyorsa dosya bağımlı sayılır.
 /// Yeniden adlandırılmış içe aktarmaları, makrolarla üretilen adları, glob içe aktarmaları
 /// ve `src/` dışındaki dosyaları kaçırabilir; yorum ya da dize içindeki eşleşmeleri de
-/// bağımlılık sayar. Sonuç yalnızca otomatik onarımın hangi dosyalara önce bakacağını
-/// belirler; doğruluk güvencesi bütün projeyi derleyen `cargo check` ve başarısızlıkta
+/// bağımlılık sayar. Sonuç yalnızca onay penceresinde bilgi olarak
+/// gösterilir; doğruluk güvencesi bütün projeyi derleyen `cargo check` ve başarısızlıkta
 /// geri almadır.
 pub fn proje_geneli_tara(hedef_yol: &str, eklenen_kod: &str) -> Result<Vec<String>, String> {
     let hedef = hedef_yol.to_string();
@@ -287,7 +226,7 @@ fn dosya_bagimli_mi(icerik: &str, mod_yollari: &[String], simgeler: &HashSet<Str
 }
 
 /// Dosya içeriği + istek → enjeksiyon planı (yerel kural matrisi).
-fn akil_suzgeci(icerik: &str, yol: &str, istek: &str) -> Result<RefaktorPlani, String> {
+fn akil_suzgeci(icerik: &str, yol: &str, istek: &str) -> RefaktorPlani {
     let k = crate::otomasyon::guvenlik::kucuk_harf(istek);
     let hedef = enjeksiyon_hedefi_bul(icerik);
     let rust = yol.ends_with(".rs");
@@ -296,7 +235,7 @@ fn akil_suzgeci(icerik: &str, yol: &str, istek: &str) -> Result<RefaktorPlani, S
         k.contains("yorum") && (k.contains("temiz") || k.contains("sil") || k.contains("optimize"));
 
     if k.contains("siber") || k.contains("cyber") || k.contains("neon") {
-        return Ok(RefaktorPlani {
+        return RefaktorPlani {
             hedef_satir: hedef,
             enjekte_kod: if rust {
                 siber_yardimci_fonksiyon()
@@ -305,7 +244,7 @@ fn akil_suzgeci(icerik: &str, yol: &str, istek: &str) -> Result<RefaktorPlani, S
             },
             aciklama: "Siber telemetri yardımcısı eklenecek".into(),
             yorum_temizligi,
-        });
+        };
     }
 
     if k.contains("optimize")
@@ -313,7 +252,7 @@ fn akil_suzgeci(icerik: &str, yol: &str, istek: &str) -> Result<RefaktorPlani, S
         || k.contains("iyileştir")
         || k.contains("iyilestir")
     {
-        return Ok(RefaktorPlani {
+        return RefaktorPlani {
             hedef_satir: hedef,
             enjekte_kod: if rust {
                 performans_yardimci_fonksiyon()
@@ -322,7 +261,7 @@ fn akil_suzgeci(icerik: &str, yol: &str, istek: &str) -> Result<RefaktorPlani, S
             },
             aciklama: "Performans izleme yardımcısı eklenecek".into(),
             yorum_temizligi,
-        });
+        };
     }
 
     if k.contains("helper")
@@ -330,7 +269,7 @@ fn akil_suzgeci(icerik: &str, yol: &str, istek: &str) -> Result<RefaktorPlani, S
         || k.contains("yardimci")
         || k.contains("fonksiyon")
     {
-        return Ok(RefaktorPlani {
+        return RefaktorPlani {
             hedef_satir: hedef,
             enjekte_kod: if rust {
                 genel_yardimci_fonksiyon()
@@ -339,10 +278,10 @@ fn akil_suzgeci(icerik: &str, yol: &str, istek: &str) -> Result<RefaktorPlani, S
             },
             aciklama: "Genel yardımcı fonksiyon eklenecek".into(),
             yorum_temizligi,
-        });
+        };
     }
 
-    Ok(RefaktorPlani {
+    RefaktorPlani {
         hedef_satir: hedef,
         enjekte_kod: if rust {
             genel_yardimci_fonksiyon()
@@ -354,7 +293,7 @@ fn akil_suzgeci(icerik: &str, yol: &str, istek: &str) -> Result<RefaktorPlani, S
         },
         aciklama: "Genel otonom geliştirme uygulanacak".into(),
         yorum_temizligi,
-    })
+    }
 }
 
 fn enjeksiyon_hedefi_bul(icerik: &str) -> String {
@@ -431,112 +370,35 @@ mod tests {
 
     #[test]
     fn test_akil_suzgeci_siber() {
-        let plan = akil_suzgeci("fn main() {}", "test.rs", "siber özellik ekle").unwrap();
+        let plan = akil_suzgeci("fn main() {}", "test.rs", "siber özellik ekle");
         assert!(plan.enjekte_kod.contains("turk_siber_etiket"));
     }
 
-    use crate::otomasyon::guvenlik;
-
-    const OZGUN: &str = "fn ana() {\n    let x = 1;\n}\n";
-
-    /// Test kökünde özgün içerikli bir hedef ve bir "bağımlı" dosya hazırlar.
-    fn hazirla(ad: &str) -> (PathBuf, PathBuf) {
-        let kok = guvenlik::test_ortami();
-        let hedef = kok.join(format!("refaktor_{ad}.rs"));
-        let bagimli = kok.join(format!("refaktor_{ad}_bagimli.rs"));
-        fs::write(&hedef, OZGUN).unwrap();
-        fs::write(&bagimli, "fn bagimli() {}\n").unwrap();
-        (hedef, bagimli)
-    }
-
-    /// Otomatik onarımı taklit eder: bağımlı dosyayı kayda geçirip değiştirir, yeni bir
-    /// dosya oluşturur.
-    fn onarim_taklidi(bagimli: &Path, kayit: &mut DegisiklikKaydi) -> PathBuf {
-        let b = bagimli.to_string_lossy();
-        kayit.kaydet(&b).unwrap();
-        dosya_yaz(&b, "fn bagimli() { bozuk onarim }\n").unwrap();
-        let yeni = bagimli.with_extension("yeni.rs");
-        let _ = fs::remove_file(&yeni);
-        kayit.kaydet(&yeni.to_string_lossy()).unwrap();
-        dosya_yaz(&yeni.to_string_lossy(), "fn uretilen() {}\n").unwrap();
-        yeni
-    }
-
+    /// Planlama diske yazmaz; fark bütün değişikliği gösterir.
     #[test]
-    fn derleme_basarisizsa_butun_degisiklikler_geri_alinir() {
-        let (hedef, bagimli) = hazirla("basarisiz");
-        let mut uretilen = None;
-        let log = refaktor_yurut_ic(&hedef.to_string_lossy(), "siber özellik ekle", |_, k| {
-            // Derleme anında enjeksiyon dosyada olmalı.
-            assert!(fs::read_to_string(&hedef)
-                .unwrap()
-                .contains("turk_siber_etiket"));
-            uretilen = Some(onarim_taklidi(&bagimli, k));
-            Ok(("✗ [DERLE] hata".into(), false))
-        })
-        .unwrap();
-        assert!(log.contains("değişiklikler geri alındı"), "{log}");
-        assert!(!log.contains(REFAKTOR_BASARI));
-        assert_eq!(fs::read_to_string(&hedef).unwrap(), OZGUN);
-        assert_eq!(fs::read_to_string(&bagimli).unwrap(), "fn bagimli() {}\n");
-        assert!(!uretilen.unwrap().exists());
-    }
-
-    #[test]
-    fn derleme_hata_verirse_geri_alinir_ve_hata_doner() {
-        let (hedef, bagimli) = hazirla("hata");
-        let hata = refaktor_yurut_ic(&hedef.to_string_lossy(), "yardımcı fonksiyon", |_, k| {
-            onarim_taklidi(&bagimli, k);
-            Err("cargo çalıştırılamadı".into())
-        })
-        .unwrap_err();
-        assert!(hata.contains("cargo çalıştırılamadı"), "{hata}");
-        assert!(hata.contains("değişiklikler geri alındı"), "{hata}");
-        assert_eq!(fs::read_to_string(&hedef).unwrap(), OZGUN);
-        assert_eq!(fs::read_to_string(&bagimli).unwrap(), "fn bagimli() {}\n");
-    }
-
-    #[test]
-    fn yorum_temizligi_sonrasi_basarisizlik_da_geri_alinir() {
-        let kok = guvenlik::test_ortami();
-        let hedef = kok.join("refaktor_yorum.rs");
-        let ozgun = "fn a() {}\n//\n\nfn b() {}\n";
+    fn plan_dosyaya_dokunmaz_ve_farki_gosterir() {
+        let hedef = guvenlik::test_ortami().join("refaktor_plan.rs");
+        let ozgun = "fn a() {}\n//\n\nfn b() {\n    let x = 1;\n}\n";
         fs::write(&hedef, ozgun).unwrap();
-        let log = refaktor_yurut_ic(&hedef.to_string_lossy(), "yorumları temizle", |_, _| {
-            Ok((String::new(), false))
-        })
-        .unwrap();
-        assert!(log.contains("yorum satırları temizlendi"), "{log}");
+        let plan = refaktor_planla(&hedef.to_string_lossy(), "yorumları temizle, siber").unwrap();
         assert_eq!(fs::read_to_string(&hedef).unwrap(), ozgun);
-    }
-
-    #[test]
-    fn derleme_temizse_degisiklik_kalir() {
-        let (hedef, _) = hazirla("temiz");
-        let log = refaktor_yurut_ic(&hedef.to_string_lossy(), "siber özellik ekle", |_, _| {
-            Ok(("✓ [DERLE] proje temiz".into(), true))
-        })
-        .unwrap();
-        assert!(log.contains(REFAKTOR_BASARI), "{log}");
-        assert!(fs::read_to_string(&hedef)
-            .unwrap()
-            .contains("turk_siber_etiket"));
-    }
-
-    #[test]
-    fn enjeksiyon_hedefi_yoksa_dosyaya_dokunulmaz() {
-        let kok = guvenlik::test_ortami();
-        let hedef = kok.join("refaktor_bos.rs");
-        fs::write(&hedef, "").unwrap();
-        let hata = refaktor_yurut_ic(&hedef.to_string_lossy(), "siber", |_, _| {
-            panic!("derlemeye gelinmemeli")
-        })
-        .unwrap_err();
+        assert!(plan.ozet().starts_with("Refaktör: "), "{}", plan.ozet());
         assert!(
-            hata.contains("geri alındı") || hata.contains("değiştirilmemişti"),
-            "{hata}"
+            plan.fark().contains("\n-//\n") && plan.fark().contains("\n+fn turk_siber_etiket()"),
+            "{}",
+            plan.fark()
         );
-        assert_eq!(fs::read_to_string(&hedef).unwrap(), "");
+        assert!(plan.dosyalar()[0].yeni.contains("turk_siber_etiket"));
+    }
+
+    #[test]
+    fn hedefsiz_ya_da_kok_disi_dosya_planlanmaz() {
+        let hedef = guvenlik::test_ortami().join("refaktor_bos.rs");
+        fs::write(&hedef, "").unwrap();
+        assert!(refaktor_planla(&hedef.to_string_lossy(), "siber").is_err());
+        let disari = guvenlik::test_ortami().join("../turk_refaktor_kok_disi.rs");
+        let e = refaktor_planla(&disari.to_string_lossy(), "siber").unwrap_err();
+        assert!(e.contains("çalışma kökü dışında"), "{e}");
     }
 
     #[test]

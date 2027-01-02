@@ -45,7 +45,7 @@
 //! CF-6: proje refaktörü dışarıya kapalıdır.
 //!
 //! ```compile_fail
-//! let _ = turk_sistem::otomasyon::refaktor::proje_refaktor_yurut("a", "b");
+//! let _ = turk_sistem::otomasyon::refaktor::refaktor_planla("a", "b");
 //! ```
 //!
 //! CF-7: otonom mod pencere ve kayıt olmadan açılamaz (ADR-0012).
