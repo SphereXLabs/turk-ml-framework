@@ -53,6 +53,7 @@ Son yayımlanan sürüm [0.5.1]'dir.
 - **Transformer bloğu**: `transformer(boyut=32, sekans=16, baslik=4, maske=evet)` ve `katman_norm(32)`.
   Bloklar üst üste konur; `havuz="son"` metin üretmek içindir. Kaydedilir, ONNX'e aktarılır.
   Örnek: `examples/metin_transformer.turk`.
+- Sürüm sayfasına macOS için hazır `turk` dosyası eklenir (`turk-macos-universal`, Apple Silicon ve Intel).
 - **Canlı metin**: `metin_uret(..., canli=evet)` metni üretildikçe ekrana yazar. Rust'ta
   `TurkDil::metin_akisi_ayarla`.
 - **Metin üreten model**: `dil_verisi_yukle("dosya.txt")` düz metinden sözlük ve "önceki birimler →
