@@ -585,6 +585,10 @@ fn surec_olcumleri() -> (Vec<SurecOlcumu>, Darbogaz) {
     let mut sys = System::new();
     sys.refresh_cpu();
     sys.refresh_processes_specifics(yenile);
+    // macOS'ta sysinfo süreci ilk gördüğünde CPU sayacını saklamaz; sayaç ikinci yenilemede
+    // saklanır, kullanım ancak üçüncüde çıkar. Bu yenileme olmadan her süreç %0 görünür.
+    #[cfg(target_os = "macos")]
+    sys.refresh_processes_specifics(yenile);
     std::thread::sleep(CPU_OLCUM_ARALIGI.max(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL));
     sys.refresh_cpu();
     sys.refresh_memory();
