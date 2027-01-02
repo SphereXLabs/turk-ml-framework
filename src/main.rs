@@ -421,6 +421,7 @@ fn dosyayi_calistir(dosya_yolu: &str) -> Result<()> {
         BetikOlay::KomutSonucu { deger, .. } => deger_yazdir(deger),
         // Betiğin kendi çıktısı olduğu gibi yazılır
         BetikOlay::Yazdir(metin) => std::println!("  {metin}"),
+        BetikOlay::Girdi { istem, cevap } => *cevap = satir_oku(istem),
     });
 
     match sonuc {
@@ -574,6 +575,17 @@ fn dosyayi_kontrol_et(dosya_yolu: &str, kati: bool) -> Result<()> {
             betik_hatasini_goster(&icerik, &e);
             Err(e)
         }
+    }
+}
+
+/// `girdi(istem)`: istemi yazar ve bir satır okur; giriş bittiyse `None`.
+fn satir_oku(istem: &str) -> Option<String> {
+    std::print!("  {istem}");
+    io::stdout().flush().ok()?;
+    let mut satir = String::new();
+    match io::stdin().read_line(&mut satir) {
+        Ok(0) | Err(_) => None,
+        Ok(_) => Some(satir.trim_end_matches(['\n', '\r']).to_string()),
     }
 }
 
@@ -925,6 +937,7 @@ fn etkisesimli_mod() -> Result<()> {
                     BetikOlay::KomutSonucu { deger, .. } => deger_yazdir(deger),
                     // Betiğin kendi çıktısı olduğu gibi yazılır
                     BetikOlay::Yazdir(metin) => std::println!("  {metin}"),
+                    BetikOlay::Girdi { istem, cevap } => *cevap = satir_oku(istem),
                     BetikOlay::KomutBasliyor { .. } => {}
                 },
             );

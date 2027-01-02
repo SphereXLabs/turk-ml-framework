@@ -27,6 +27,8 @@ pub(super) enum Tip {
     Veri,
     Optimizer,
     Modul,
+    /// İşlev değeri: `kare`, `karekok`
+    Islev,
     Yok,
     /// `yapı` adı (ya da tanınmayan bir ad)
     Ad(String),
@@ -44,6 +46,7 @@ pub(super) const TIP_ADLARI: &[&str] = &[
     "Katman",
     "Veri",
     "Optimizer",
+    "İşlev",
     "Yok",
     "Herhangi",
 ];
@@ -62,6 +65,7 @@ impl Tip {
             "katman" => Tip::Katman,
             "veri" => Tip::Veri,
             "optimizer" => Tip::Optimizer,
+            "islev" => Tip::Islev,
             "yok" => Tip::Yok,
             "herhangi" => Tip::Herhangi,
             _ => Tip::Ad(ad.to_string()),
@@ -103,6 +107,7 @@ impl Tip {
             | (Tip::Veri, Deger::Veri(_))
             | (Tip::Optimizer, Deger::Optimizer(_))
             | (Tip::Modul, Deger::Modul(_))
+            | (Tip::Islev, Deger::Islev(_))
             | (Tip::Yok, Deger::Yok) => true,
             (Tip::Liste(t), Deger::Liste(l)) => l.iter().all(|o| t.uyar(o)),
             (Tip::Sozluk(t), Deger::Sozluk(s)) => s.iter().all(|(_, o)| t.uyar(o)),
@@ -138,6 +143,7 @@ impl Tip {
             Deger::Veri(_) => Tip::Veri,
             Deger::Optimizer(_) => Tip::Optimizer,
             Deger::Modul(_) => Tip::Modul,
+            Deger::Islev(_) => Tip::Islev,
             Deger::Yapi(y) => Tip::Ad(y.ad().to_string()),
             Deger::Yok => Tip::Yok,
         }
@@ -178,6 +184,7 @@ impl fmt::Display for Tip {
             Tip::Veri => write!(f, "Veri"),
             Tip::Optimizer => write!(f, "Optimizer"),
             Tip::Modul => write!(f, "Modül"),
+            Tip::Islev => write!(f, "İşlev"),
             Tip::Yok => write!(f, "Yok"),
             Tip::Ad(a) => write!(f, "{a}"),
         }

@@ -345,6 +345,16 @@ pub fn veri_degeri(dil: &TurkDil, kaynak: Option<&Arg>) -> Deger {
     }
 }
 
+/// Tahmin sonucu: her örnek için modelin çıktılarının listesi.
+pub fn tahmin_degeri(satirlar: Vec<Vec<f64>>) -> Deger {
+    Deger::Liste(
+        satirlar
+            .into_iter()
+            .map(|s| Deger::Liste(s.into_iter().map(Deger::Sayi).collect()))
+            .collect(),
+    )
+}
+
 // ─── Özellikler ve yöntemler ────────────────────────────────────────────────
 
 /// `veri.dogrulama`, `model.katman_sayisi`, …; tanınmazsa `None`.
@@ -538,8 +548,12 @@ pub fn model_yontemi(
                 konumsal: vec![arg(&konumsal[0], satir)?],
                 adlandirilmis: Vec::new(),
             };
+            dil.son_tahmin_al();
             let deger = calistir(dil, &katli, &a, None)?;
-            Ok(Deger::from(&deger))
+            Ok(match dil.son_tahmin_al() {
+                Some(t) => tahmin_degeri(t),
+                None => Deger::from(&deger),
+            })
         }
         "ozet" => {
             if !konumsal.is_empty() || !adlandirilmis.is_empty() {

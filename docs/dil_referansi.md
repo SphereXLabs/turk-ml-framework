@@ -81,7 +81,8 @@ turk denetle dosya.turk    # ya da: turk check dosya.turk — eğitmeden doğrul
    `mse`) ad olarak geçerlidir. Bütün hatalar (en çok 20) birlikte bildirilir.
 3. **Model komutları**: katman zinciri ve veri ile modelin giriş boyutunun uyumu. CSV'nin
 bütün satırları okunur; boş ya da sayı olmayan hücre ve eksik sütun satır numarasıyla bildirilir. Koşullar ve döngüler yine işletilir; `egit`,
-`degerlendir` ve `dogruluk` bu modda `0` döndürür. Veri dosyası diskte yoksa
+`degerlendir` ve `dogruluk` bu modda `0`, `tahmin` aynı biçimde `0.5`'ler, `girdi` `"0"`
+döndürür. Koşulu denetimde hiç yanlış olmayan bir `iken` döngüsü bir süre sonra bırakılır. Veri dosyası diskte yoksa
 (ör. henüz indirilmemiş MNIST CSV'si) hata yerine uyarı verir ve boyut kontrolünü atlar.
 
 Etkileşimli kabuk: `turk repl`. `{` ile açılan bloklar kapanana kadar satır toplanır;
@@ -187,8 +188,42 @@ her anahtar için ayar { yazdir(anahtar, ayar[anahtar]) }
 **Demet**, değiştirilmeyen sabit uzunluklu bir dizidir: `boyut = (28, 28)`,
 `boyut[0]`. Parantez içinde virgül yoksa (`(2 + 3)`) yalnızca gruplamadır.
 
-Değerler değişmez: `ekle` gibi yöntemler yeni bir değer döndürür, bu yüzden sonucu
-yeniden atayın: `liste = liste.ekle(4)`.
+**Öğe değiştirmek.** Listenin ve sözlüğün öğesine doğrudan atanır; `+=`, `-=`, `*=`,
+`/=` ve `%=` değişkende, öğede ve yapı alanında çalışır:
+
+```turk
+x = [1, 2, 3]
+x[0] = 5              # [5, 2, 3]
+x[-1] += 10           # [5, 2, 13]
+ayar["sabir"] = 3     # anahtar yoksa eklenir
+ayar.epoch *= 2
+i = 0
+i += 1                # i = i + 1
+```
+
+Listeler ve sözlükler kopyalanır, paylaşılmaz: `y = x` sonrasında `x[0] = 9` yalnızca
+`x`'i değiştirir; bir işleve verilen liste de dışarıda aynı kalır. Değişen listeyi
+dışarı vermek için `döndür` kullanın. İşlev içinden dışarıdaki listenin öğesine atamak hata verir.
+Demetin ve metnin öğesi değiştirilemez. `ekle` gibi yöntemler yeni bir değer döndürür;
+sonucu yeniden atayın: `liste = liste.ekle(4)`.
+
+**Dilim.** `a[bas:son]`, `bas` dahil `son` hariç yeni bir liste, demet ya da metin verir.
+Uçlar yazılmayabilir, negatif uç sondan sayar, sınırı aşan uç hata vermez:
+
+```turk
+a = [1, 2, 3, 4]
+yazdir(a[0:2], a[2:], a[:-1])   # [1, 2] [3, 4] [1, 2, 3]
+yazdir("çiçek"[1:3])            # iç
+```
+
+**Listelerle hesap.** Liste ile sayı arasındaki işlem her öğeye uygulanır. Eşit uzunlukta
+iki liste `-`, `*`, `/`, `%` ile öğe öğe işlenir; `+` iki listeyi **birleştirir**:
+
+```turk
+yazdir([1, 2] * 2, 10 - [1, 2])     # [2, 4] [9, 8]
+yazdir([1, 2] * [3, 4])             # [3, 8]
+yazdir([1, 2] + [3])                # [1, 2, 3]
+```
 
 İşleçler, öncelik sırasıyla:
 
@@ -216,7 +251,8 @@ mantıksal). Tanımlı olmayan adlar (`relu`, `mse`) ve katman / optimizer çağ
 (`yogun(...)`, `adam(oran)`) olduğu gibi kalır. Sözlük bir komuta argüman olarak verilemez.
 
 Değer döndüren komutlar: `egit` (son kayıp), `degerlendir()` (MSE kaybı),
-`dogruluk()` (0–1 arası oran), `tahmin(...)` (metin), `model_bilgisi()` (metin).
+`dogruluk()` (0–1 arası oran), `tahmin(...)` (her örnek için modelin çıktılarının listesi:
+`tahmin([[0, 1]])[0][0]`), `model_bilgisi()` (metin).
 
 ## Koşullar ve döngüler
 
@@ -247,6 +283,13 @@ her i için aralik(5) {       # 0, 1, 2, 3, 4
 tekrarla 3 {
     egit(10, 4)
 }
+
+kayip = 1
+tur = 0
+iken kayip > 0.05 ve tur < 20 {   # koşul doğru olduğu sürece
+    kayip = egit(10, 4)
+    tur += 1
+}
 ```
 
 | Yapı | Anlamı |
@@ -254,6 +297,7 @@ tekrarla 3 {
 | `eğer k { } değilse eğer k { } değilse { }` | Koşul |
 | `her x için liste { }` | Listenin, demetin, metnin karakterlerinin ya da sözlüğün anahtarlarının her biri için |
 | `tekrarla n { }` | Gövdeyi `n` kez çalıştırır |
+| `iken k { }` | Koşul doğru olduğu sürece; koşul her turdan önce bakılır |
 | `kır` / `devam` | Döngüden çık / sonraki tura geç |
 
 ## İşlevler
@@ -279,6 +323,23 @@ yazdir(kare(4))   # 16
   okunabilir ama değiştirilmez.
 - `döndür` değer döndürür; `döndür` olmayan işlev `yok` döndürür. Özyineleme
   desteklenir (en fazla 200 iç içe çağrı).
+- İşlev bir değerdir: adı parantezsiz yazılınca değişkene atanır, listeye konur ya da
+  başka bir işleve verilir. Yerleşik işlevler de verilebilir; model komutları verilemez.
+
+  ```turk
+  işlev uygula(f: İşlev, liste) {
+      sonuc = []
+      her x için liste { sonuc += [f(x)] }
+      döndür sonuc
+  }
+
+  yazdir(uygula(kare, [1, 2, 3]))      # [1, 4, 9]
+  yazdir(uygula(karekok, [4, 9]))      # [2, 3]
+  islevler = [kare, karekok]
+  yazdir(islevler[0](5))               # 25
+  ```
+
+  İşlev tutan parametre ya da değişken, aynı adlı işlevden önce gelir.
 
 Parantezler ve bloklar en çok 200 kat iç içe geçebilir, tek ifade en çok 500 ardışık işlem
 içerebilir. Aşılırsa program kapanmaz, satır numaralı bir sözdizimi hatası verilir.
@@ -312,6 +373,7 @@ işlev selamla(ad: Metin, kez) {   # tipsiz parametre de olur
 | `Sözlük[V]` ya da `Sözlük[Metin, V]` | değerleri `V` olan sözlük (anahtarlar hep `Metin`) |
 | `Demet` | `boyut(...)` gibi işlevlerin döndürdüğü demet |
 | `Model`, `Katman`, `Veri`, `Optimizer`, `Modül` | model, katman, veri, optimizer ve `kullan` ile açılan modül değerleri |
+| `İşlev` | değer olarak verilen işlev: `kare`, `karekok` |
 | `Yok` | `yok`; değer döndürmeyen işlevler için `-> Yok` |
 | Yapı adı (`Nokta`) | o yapının nesneleri; bkz. [Yapılar](#yapılar) |
 | `Herhangi` | her değer (tip yazılmamış gibi) |
@@ -423,6 +485,13 @@ her oran için [0.1, 0, 0.01] {
 | `min(...)`, `maks(...)`, `toplam(...)`, `ortalama(...)` | Sayılar ya da bir liste üzerinde | `ortalama([1, 2, 3])` → `2` |
 | `metin(x)`, `sayi(x)` | Tür dönüşümü (`sayi("0,5")` de olur) | `sayi("12")` → `12` |
 | `ekle(liste, x)` | Sonuna öğe eklenmiş yeni liste | `l = ekle(l, 4)` |
+| `rastgele()` | 0 (dahil) ile 1 (hariç) arası sayı | `rastgele()` |
+| `rastgele(a, b)` | `a` ile `b` arası tam sayı, ikisi de dahil | `rastgele(1, 6)` |
+| `rastgele(liste)` | Listeden ya da demetten bir öğe | `rastgele(["yazı", "tura"])` |
+| `girdi([istem])` | İstemi yazar, klavyeden bir satırı metin olarak okur | `yas = sayi(girdi("Yaşınız: "))` |
+
+`tohum(42)` `rastgele` sonuçlarını da yinelenebilir yapar. `girdi` giriş bittiyse ya da
+ortamda klavye yoksa (tarayıcı, Kokpit) hata verir.
 
 Bilinmeyen bir ad yazıldığında yorumlayıcı en yakın adı önerir:
 `Bilinmeyen işlev 'yazdr' — 'yazdir' mi demek istediniz?`
@@ -565,7 +634,7 @@ sonraki katmanlar giriş boyutunu öncekinden alır.
 | `model.derle(optimizer, kayip="...", cihaz="...")` | `derle(...)` gibi; optimizer verilmezse `Adam` |
 | `model.egit(veri, epoch=50, batch=32, ...)` | `egit(...)` gibi (`sabir`, `kirp`, `plan`, … aynı); `batch` verilmezse 32. Sözlük döndürür: `son_kayip` ve `epoch` (çalışan epoch sayısı; `sabir` ile erken durursa istenenden az olur) |
 | `model.dogruluk(veri)`, `model.degerlendir(veri)` | Doğruluk / kayıp; verinin doğrulama kümesi varsa o kullanılır |
-| `model.tahmin([[...]])` | `tahmin(...)` gibi |
+| `model.tahmin([[...]])` | Her örnek için modelin çıktılarının listesi; `t[0][0]` ilk örneğin ilk çıktısı |
 | `model.kaydet("model.json")` | JSON olarak kaydeder |
 | `model.ozet()` | Katman özeti (metin) |
 | `model.katman_sayisi`, `model.parametre_sayisi` | Sayı |

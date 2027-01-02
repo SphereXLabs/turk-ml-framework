@@ -224,7 +224,9 @@ fn deyimleri_gez(deyimler: &[Deyim], f: &mut dyn FnMut(&Deyim)) {
                     deyimleri_gez(g, f);
                 }
             }
-            Deyim::Her { govde, .. } | Deyim::Tekrarla { govde, .. } => deyimleri_gez(govde, f),
+            Deyim::Her { govde, .. }
+            | Deyim::Tekrarla { govde, .. }
+            | Deyim::Iken { govde, .. } => deyimleri_gez(govde, f),
             Deyim::Islev(islev) => deyimleri_gez(&islev.govde, f),
             Deyim::Yapi(y) => {
                 for islev in &y.yontemler {
@@ -267,7 +269,9 @@ fn tanimlanan_adlar(deyimler: &[Deyim], adlar: &mut HashSet<String>) {
                     tanimlanan_adlar(g, adlar);
                 }
             }
-            Deyim::Tekrarla { govde, .. } => tanimlanan_adlar(govde, adlar),
+            Deyim::Tekrarla { govde, .. } | Deyim::Iken { govde, .. } => {
+                tanimlanan_adlar(govde, adlar)
+            }
             Deyim::Dene {
                 govde,
                 degisken,
@@ -337,7 +341,9 @@ impl Denetci {
                         self.ust_duzey_gez(g, model_atamalari);
                     }
                 }
-                Deyim::Tekrarla { govde, .. } => self.ust_duzey_gez(govde, model_atamalari),
+                Deyim::Tekrarla { govde, .. } | Deyim::Iken { govde, .. } => {
+                    self.ust_duzey_gez(govde, model_atamalari)
+                }
                 Deyim::Dene {
                     govde,
                     degisken,
@@ -413,8 +419,17 @@ impl Denetci {
                 self.ifade(kaynak, *satir, yerel);
                 self.blok(govde, yerel);
             }
-            Deyim::Tekrarla { sayi, govde, satir } => {
-                self.ifade(sayi, *satir, yerel);
+            Deyim::Tekrarla {
+                sayi: bas,
+                govde,
+                satir,
+            }
+            | Deyim::Iken {
+                kosul: bas,
+                govde,
+                satir,
+            } => {
+                self.ifade(bas, *satir, yerel);
                 self.blok(govde, yerel);
             }
             Deyim::Islev(islev) => self.islev(islev, false),
@@ -436,14 +451,23 @@ impl Denetci {
                     self.islev(islev, true);
                 }
             }
-            Deyim::AlanAtama {
-                nesne,
+            Deyim::HedefAtama {
+                hedef,
                 ifade,
                 satir,
                 ..
             } => {
-                self.ifade(nesne, *satir, yerel);
+                // Alanın varlığı tip denetiminde ve çalışırken denetlenir
+                match hedef {
+                    Ifade::Uye(nesne, _) => self.ifade(nesne, *satir, yerel),
+                    diger => self.ifade(diger, *satir, yerel),
+                }
                 self.ifade(ifade, *satir, yerel);
+                if let (Some(ad), Some(y)) = (super::oge_koku(hedef), yerel) {
+                    if !y.contains(ad) && self.globaller.contains(ad) {
+                        self.bildir(*satir, super::dis_degisken_metni(ad));
+                    }
+                }
             }
             Deyim::Dondur { ifade, satir } => {
                 if let Some(i) = ifade {
@@ -522,7 +546,11 @@ impl Denetci {
         match ifade {
             Ifade::Sabit(_) => {}
             Ifade::Degisken(ad) => {
-                if !self.tanimli(ad, yerel) {
+                let katli = katla(ad);
+                if !self.tanimli(ad, yerel)
+                    && !self.islevler.contains_key(&katli)
+                    && !YERLESIK_ISLEVLER.contains(&katli.as_str())
+                {
                     self.tanimsiz(ad, satir, yerel);
                 }
             }
@@ -537,6 +565,16 @@ impl Denetci {
             Ifade::Ikili(_, a, b) | Ifade::Indeks(a, b) => {
                 self.ifade(a, satir, yerel);
                 self.ifade(b, satir, yerel);
+            }
+            Ifade::Dilim(a, bas, son) => {
+                self.ifade(a, satir, yerel);
+                for i in [bas, son].into_iter().flatten() {
+                    self.ifade(i, satir, yerel);
+                }
+            }
+            Ifade::DegerCagrisi(islev, argumanlar) => {
+                self.ifade(islev, satir, yerel);
+                self.ifadeler(argumanlar, satir, yerel);
             }
             Ifade::Uye(n, ad) => {
                 if self.katman_ad_alani_mi(n, yerel) {
@@ -679,6 +717,16 @@ impl Denetci {
         yerel: Option<&HashSet<String>>,
     ) {
         let katli = katla(ad);
+        // İşlev tutan bir değişken olabilir: argüman sayısı çalışırken denetlenir
+        if self.tanimli(ad, yerel)
+            && !self.yapilar.contains_key(&katli)
+            && katli != "model"
+            && !nesne::OPTIMIZERLER.contains(&katli.as_str())
+        {
+            self.ifadeler(argumanlar, satir, yerel);
+            self.ifadeler(adlandirilmis.iter().map(|(_, i)| i), satir, yerel);
+            return;
+        }
         if let Some(y) = self.yapilar.get(&katli).cloned() {
             self.yapi_kurucu(&y, argumanlar, adlandirilmis, satir);
             self.ifadeler(argumanlar, satir, yerel);

@@ -60,7 +60,7 @@ Bu tabloda yalnız bugün çalışan ve nasıl sınandığı belli olan yetenekl
 
 | Yetenek | Nasıl doğrulanıyor |
 |---------|--------------------|
-| **Türkçe programlama dili**: `işlev`, `yapı`, `eğer`, `her … için`, `dene / yakala`, `kullan`, isteğe bağlı tipler | Birim ve entegrasyon testleri, her değişiklikte CI'da |
+| **Türkçe programlama dili**: `işlev`, `yapı`, `eğer`, `her … için`, `iken`, `dene / yakala`, `kullan`, isteğe bağlı tipler | Birim ve entegrasyon testleri, her değişiklikte CI'da |
 | **`turk denetle` ve `turk bicimle`**: eğitmeden katman, veri, ad ve tip denetimi; tek biçim | CI çalışan bütün örnekleri denetler |
 | **Katmanlar**: yoğun, evrişim (1D / 2D), gömme, RNN / LSTM / GRU, öz-dikkat, dropout, batch norm | Sonlu fark gradyan testleri; XOR ve MNIST eğitimi |
 | **MNIST**: 5.000 örnekle yoğun ağ %93,7, CNN %87 doğrulama doğruluğu | 22 Aralık 2026'da 4 çekirdekli Linux makinede ölçüldü, eğitim 2 ve 6 saniye |

@@ -9,21 +9,19 @@ use turk::dil::TurkDil;
 /// Betiğin eğittiği modelin XOR tablosundaki dört çıktısı.
 fn xor_ciktilari(kaynak: &str) -> Vec<f64> {
     let kaynak = format!(
-        "{kaynak}\nxor_sonuc = tahmin([[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]])\nyazdir(xor_sonuc)\n"
+        "{kaynak}\nxor_sonuc = tahmin([[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]])\nher s için xor_sonuc {{ yazdir(s[0]) }}\n"
     );
-    let mut cikti = String::new();
+    let mut cikti = Vec::new();
     calistir(&mut TurkDil::new(), &kaynak, false, &mut |olay| {
         if let BetikOlay::Yazdir(m) = olay {
-            cikti = m.to_string();
+            cikti.push(m.to_string());
         }
     })
     .unwrap_or_else(|e| panic!("betik çalışmadı: {e}"));
-    cikti
-        .lines()
-        .map(|s| {
-            let deger = s.rsplit('→').next().unwrap().trim();
-            deger.trim_matches(['[', ']']).parse().unwrap()
-        })
+    // Betik daha önce de yazdırmış olabilir: son dört satır tahminler
+    cikti[cikti.len() - 4..]
+        .iter()
+        .map(|s| s.parse().unwrap())
         .collect()
 }
 

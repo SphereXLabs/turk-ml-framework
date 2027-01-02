@@ -17,7 +17,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{ad_karakteri_mi, ayristir, Deyim, Ifade, Islev};
+use super::{ad_karakteri_mi, ayristir, katla, Deyim, Ifade, Islev, YERLESIK_ISLEVLER};
 use crate::error::Result;
 
 /// Kaynağın uyarıları, satır sırasıyla (`Satır N: ...`). Sözdizimi hatası
@@ -84,9 +84,9 @@ impl Uyarici {
                     self.bildir(*satir, format!("'{ad}' kendisine atanıyor (etkisiz)"));
                 }
             }
-            Deyim::AlanAtama {
-                nesne,
-                alan,
+            Deyim::HedefAtama {
+                hedef: Ifade::Uye(nesne, alan),
+                islec: None,
                 ifade: Ifade::Uye(sag_nesne, sag_alan),
                 satir,
             } if alan == sag_alan
@@ -106,7 +106,9 @@ impl Uyarici {
                     self.blok(g, islev);
                 }
             }
-            Deyim::Her { govde, .. } | Deyim::Tekrarla { govde, .. } => self.blok(govde, islev),
+            Deyim::Her { govde, .. }
+            | Deyim::Tekrarla { govde, .. }
+            | Deyim::Iken { govde, .. } => self.blok(govde, islev),
             Deyim::Dene { govde, yakala, .. } => {
                 self.blok(govde, islev);
                 self.blok(yakala, islev);
@@ -187,8 +189,8 @@ fn govde_adlari<'a>(
             }
             Deyim::Ifade { ifade, .. } => ifade_adlari(ifade, okunan),
             Deyim::HamDsl { kaynak, .. } => metin_adlari(kaynak, okunan),
-            Deyim::AlanAtama { nesne, ifade, .. } => {
-                ifade_adlari(nesne, okunan);
+            Deyim::HedefAtama { hedef, ifade, .. } => {
+                ifade_adlari(hedef, okunan);
                 ifade_adlari(ifade, okunan);
             }
             Deyim::Dondur { ifade, .. } => {
@@ -209,8 +211,13 @@ fn govde_adlari<'a>(
                 ifade_adlari(kaynak, okunan);
                 govde_adlari(govde, okunan, atanan);
             }
-            Deyim::Tekrarla { sayi, govde, .. } => {
-                ifade_adlari(sayi, okunan);
+            Deyim::Tekrarla {
+                sayi: bas, govde, ..
+            }
+            | Deyim::Iken {
+                kosul: bas, govde, ..
+            } => {
+                ifade_adlari(bas, okunan);
                 govde_adlari(govde, okunan, atanan);
             }
             Deyim::Dene { govde, yakala, .. } => {
@@ -226,8 +233,9 @@ fn govde_adlari<'a>(
     }
 }
 
-/// İfadede okunan adlar. Çağrılan ad okunmuş sayılmaz: çağrı değişkene değil
-/// işlev adına gider (`yazdir = 1` sonrası `yazdir(2)` yerleşik işlevi çağırır).
+/// İfadede okunan adlar. Çağrılan ad da okunmuş sayılır: işlev tutan bir değişken
+/// olabilir (`işlev uygula(f, x) { döndür f(x) }`). Yerleşik adlar sayılmaz:
+/// `yazdir = 1` sonrası `yazdir(2)` yerleşik işlevi çağırır.
 fn ifade_adlari(ifade: &Ifade, okunan: &mut HashSet<String>) {
     match ifade {
         Ifade::Sabit(_) => {}
@@ -240,11 +248,24 @@ fn ifade_adlari(ifade: &Ifade, okunan: &mut HashSet<String>) {
             ifade_adlari(a, okunan);
             ifade_adlari(b, okunan);
         }
+        Ifade::Dilim(a, bas, son) => {
+            ifade_adlari(a, okunan);
+            for i in [bas, son].into_iter().flatten() {
+                ifade_adlari(i, okunan);
+            }
+        }
+        Ifade::DegerCagrisi(islev, argumanlar) => {
+            ifade_adlari(islev, okunan);
+            argumanlar.iter().for_each(|i| ifade_adlari(i, okunan));
+        }
         Ifade::Cagri {
+            ad,
             argumanlar,
             adlandirilmis,
-            ..
         } => {
+            if !YERLESIK_ISLEVLER.contains(&katla(ad).as_str()) {
+                okunan.insert(ad.clone());
+            }
             argumanlar.iter().for_each(|i| ifade_adlari(i, okunan));
             adlandirilmis
                 .iter()

@@ -184,6 +184,8 @@ impl<'a> Bicimleyici<'a> {
             // `2.5 .x` bitişik yazılırsa `2.5.` tek (geçersiz) sayı olarak okunur
             (Tur::Sayi(_), Tur::Sembol(".")) => tek(true),
             (_, Tur::Sembol(")" | "]" | "," | "." | ":")) => tek(false),
+            // Dilim: `a[1:3]`
+            (Tur::Sembol(":"), _) if ic_ayrac == Some("[") => tek(false),
             (Tur::Sembol("(" | "[" | "."), _) => tek(false),
             (Tur::Sembol("{"), Tur::Sembol("}")) => tek(false),
             (Tur::Sembol("{"), _) | (_, Tur::Sembol("}")) => tek(ozgunde_var),
@@ -235,7 +237,7 @@ impl<'a> Bicimleyici<'a> {
         let katli = katla(ad);
         match katli.as_str() {
             "ve" | "veya" | "degil" | "icin" => true,
-            "eger" | "her" | "tekrarla" | "dondur" => match self.oncesi(i) {
+            "eger" | "her" | "tekrarla" | "iken" | "dondur" => match self.oncesi(i) {
                 None | Some(Tur::Sembol("{" | "}")) => true,
                 Some(Tur::Ad(a)) => katla(a) == "degilse",
                 _ => i > 0 && self.s[i - 1].tur == Tur::YeniSatir,
@@ -368,6 +370,14 @@ mod tests {
         let k = "yapı Nokta {\nx:Sayı=0\n  y: Sayı = 0\nişlev uzunluk()->Sayı {\ndöndür karekok(bu.x*bu.x+bu.y*bu.y)\n}\n}\nl:Liste[Sayı]=[1]\n";
         let beklenen = "yapı Nokta {\n    x: Sayı = 0\n    y: Sayı = 0\n    işlev uzunluk() -> Sayı {\n        döndür karekok(bu.x * bu.x + bu.y * bu.y)\n    }\n}\nl: Liste[Sayı] = [1]\n";
         assert_eq!(b(k), beklenen);
+    }
+
+    #[test]
+    fn iken_dilim_ve_birlesik_atama() {
+        let k = "iken(i<3){\ni+=1\nx[ i ]  *=-2\ny=x[ 1 : i+1 ]\nz = x[:-1]\nd[\"a\"]={\"b\":[1,2][ 0: ]}\n}\n";
+        let beklenen = "iken (i < 3) {\n    i += 1\n    x[i] *= -2\n    y = x[1:i + 1]\n    z = x[:-1]\n    d[\"a\"] = {\"b\": [1, 2][0:]}\n}\n";
+        assert_eq!(b(k), beklenen);
+        assert_eq!(b(beklenen), beklenen);
     }
 
     #[test]

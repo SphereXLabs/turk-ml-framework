@@ -5,6 +5,10 @@ on:
     tags:
       - 'v*'
 
+# Yazma izni yalnızca gereken işin kendisinde verilir
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   BINARY_NAME: turk

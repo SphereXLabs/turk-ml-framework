@@ -91,6 +91,14 @@ mod yigin;
 /// En fazla iç içe işlev çağrısı (sonsuz özyinelemeye karşı).
 const AZAMI_DERINLIK: usize = 200;
 
+/// `turk denetle`de bütün `iken` döngülerinin toplam tur sınırı. Denetimde eğitim
+/// yapılmadığı ve girdi okunmadığı için koşul hiç yanlış olmayabilir.
+const DENETIM_TUR_SINIRI: usize = 100_000;
+
+/// Model komutu çalıştıran bir `iken` döngüsünün denetimdeki tur sınırı
+/// (`iken dogruluk() < 0.9 { egit(10) }` denetimde hep 0 görür).
+const DENETIM_KOMUTLU_TUR_SINIRI: usize = 100;
+
 /// Model komutları: bu adlarla yapılan çağrılar [`TurkDil`]'e iletilir.
 pub const DSL_KOMUTLARI: &[&str] = &[
     "model_olustur",
@@ -128,7 +136,7 @@ pub const DSL_KOMUTLARI: &[&str] = &[
 /// Yerleşik işlevler.
 pub const YERLESIK_ISLEVLER: &[&str] = &[
     "yazdir", "uzunluk", "aralik", "yuvarla", "mutlak", "karekok", "us", "metin", "sayi", "min",
-    "maks", "ekle", "toplam", "ortalama",
+    "maks", "ekle", "toplam", "ortalama", "rastgele", "girdi",
 ];
 
 /// Yerleşik işlevlerin kabul ettiği argüman sayısı: (ad, en az, en çok).
@@ -147,6 +155,8 @@ pub(crate) const YERLESIK_IMZALAR: &[(&str, usize, Option<usize>)] = &[
     ("ekle", 2, Some(2)),
     ("toplam", 0, None),
     ("ortalama", 1, None),
+    ("rastgele", 0, Some(2)),
+    ("girdi", 0, Some(1)),
 ];
 
 // ─── Değerler ───────────────────────────────────────────────────────────────
@@ -172,6 +182,8 @@ pub enum Deger {
     Optimizer(Nesne<nesne::OptimizerTarifi>),
     /// `kullan matematik` ile tanımlanan standart kütüphane modülü
     Modul(&'static str),
+    /// Değer olarak kullanılan işlev: `uygula(kare, 3)`
+    Islev(IslevDegeri),
     /// `yapı` örneği: `Nokta(3, 4)`
     Yapi(YapiNesnesi),
     Yok,
@@ -191,6 +203,7 @@ impl Deger {
             Deger::Veri(_) => "veri",
             Deger::Optimizer(_) => "optimizer",
             Deger::Modul(_) => "modül",
+            Deger::Islev(_) => "işlev",
             Deger::Yapi(_) => "yapı",
             Deger::Yok => "yok",
         }
@@ -205,7 +218,7 @@ impl Deger {
             Deger::Liste(l) | Deger::Demet(l) => !l.is_empty(),
             Deger::Sozluk(s) => !s.is_empty(),
             Deger::Model(_) | Deger::Katman(_) | Deger::Veri(_) | Deger::Optimizer(_) => true,
-            Deger::Modul(_) | Deger::Yapi(_) => true,
+            Deger::Modul(_) | Deger::Islev(_) | Deger::Yapi(_) => true,
             Deger::Yok => false,
         }
     }
@@ -238,6 +251,7 @@ impl Deger {
             | Deger::Model(_)
             | Deger::Veri(_)
             | Deger::Modul(_)
+            | Deger::Islev(_)
             | Deger::Yapi(_) => {
                 format!("\"{}\"", self.to_string().replace('"', "\\\""))
             }
@@ -283,6 +297,7 @@ impl fmt::Display for Deger {
             Deger::Veri(v) => write!(f, "{}", nesne::veri_metni(v)),
             Deger::Optimizer(o) => write!(f, "{}", nesne::optimizer_metni(o)),
             Deger::Modul(m) => write!(f, "<modül {m}>"),
+            Deger::Islev(i) => write!(f, "<işlev {}>", i.ad()),
             Deger::Yapi(y) => {
                 let derinlik = YAZIM_DERINLIGI.with(|d| {
                     d.set(d.get() + 1);
@@ -431,6 +446,10 @@ enum Ifade {
         argumanlar: Option<Box<DslArgumanlari>>,
     },
     Indeks(Box<Ifade>, Box<Ifade>),
+    /// `a[bas:son]`; verilmeyen uç `None`
+    Dilim(Box<Ifade>, Option<Box<Ifade>>, Option<Box<Ifade>>),
+    /// `islevler[0](3)`: bir ifadenin verdiği işlevi çağırma
+    DegerCagrisi(Box<Ifade>, Vec<Ifade>),
 }
 
 /// Konumsal ve `ad=değer` argümanları.
@@ -470,13 +489,21 @@ enum Deyim {
         govde: Vec<Deyim>,
         satir: usize,
     },
+    /// `iken koşul { … }`
+    Iken {
+        kosul: Ifade,
+        govde: Vec<Deyim>,
+        satir: usize,
+    },
     Islev(Rc<Islev>),
     /// `yapı Ad { alan: Tip ... işlev yontem() { ... } }`
     Yapi(Rc<YapiTanimi>),
-    /// `nesne.alan = ifade`
-    AlanAtama {
-        nesne: Ifade,
-        alan: String,
+    /// `nesne.alan = ifade`, `liste[0] = ifade`, `sozluk["a"] += ifade`.
+    /// `hedef` her zaman `Ifade::Uye` ya da `Ifade::Indeks`tir.
+    HedefAtama {
+        hedef: Ifade,
+        /// Birleşik atamanın (`+=`) işleci
+        islec: Option<Islec>,
         ifade: Ifade,
         satir: usize,
     },
@@ -594,6 +621,68 @@ struct Islev {
     govde: Vec<Deyim>,
     /// `işlev` sözcüğünün satırı
     satir: usize,
+}
+
+/// Değer olarak kullanılan işlev: kullanıcının tanımladığı ya da yerleşik.
+#[derive(Clone)]
+pub struct IslevDegeri(IslevTuru);
+
+#[derive(Clone)]
+enum IslevTuru {
+    Kullanici(Rc<Islev>),
+    Yerlesik(&'static str),
+}
+
+impl IslevDegeri {
+    fn ad(&self) -> &str {
+        match &self.0 {
+            IslevTuru::Kullanici(i) => &i.ad,
+            IslevTuru::Yerlesik(ad) => ad,
+        }
+    }
+}
+
+impl PartialEq for IslevDegeri {
+    fn eq(&self, diger: &Self) -> bool {
+        match (&self.0, &diger.0) {
+            (IslevTuru::Kullanici(a), IslevTuru::Kullanici(b)) => Rc::ptr_eq(a, b),
+            (IslevTuru::Yerlesik(a), IslevTuru::Yerlesik(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl fmt::Debug for IslevDegeri {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "<işlev {}>", self.ad())
+    }
+}
+
+/// Atama hedefinin kökü (bkz. [`Yorumlayici::hedef_coz`]).
+enum Kok {
+    Degisken(String),
+    /// Yapı nesnesinin bu sıradaki alanı
+    Alan(YapiNesnesi, usize),
+    /// Değişken olmayan bir ifadenin değeri: değiştirmenin etkisi olmaz
+    Gecici(Deger),
+}
+
+/// Yalnızca `[...]` ile bir değişkene inen hedefin kökü: `m[0][1]` → `m`.
+fn oge_koku(hedef: &Ifade) -> Option<&str> {
+    match hedef {
+        Ifade::Indeks(n, _) => match n.as_ref() {
+            Ifade::Degisken(ad) => Some(ad),
+            ic => oge_koku(ic),
+        },
+        _ => None,
+    }
+}
+
+fn dis_degisken_metni(ad: &str) -> String {
+    format!(
+        "'{ad}' işlevin dışında tanımlı; işlevler dış değişkeni değiştiremez. \
+         Önce '{ad} = {ad}' ile yerel kopya alın ve sonucu 'döndür' ile verin"
+    )
 }
 
 // ─── Yardımcılar ────────────────────────────────────────────────────────────
@@ -729,6 +818,12 @@ pub enum BetikOlay<'a> {
     KomutSonucu { satir: usize, deger: &'a Value },
     /// `yazdir(...)` çıktısı.
     Yazdir(&'a str),
+    /// `girdi(istem)`: kullanıcıdan bir satır isteniyor. Gözlemci okuduğu satırı
+    /// (satır sonu olmadan) `cevap`a yazar; `None` kalırsa betik hata alır.
+    Girdi {
+        istem: &'a str,
+        cevap: &'a mut Option<String>,
+    },
 }
 
 /// Çalıştırma özeti.
@@ -765,6 +860,12 @@ struct Yorumlayici<'d, 'g> {
     yigin: Vec<PathBuf>,
     /// Daha önce yüklenmiş dosyalar: ikinci `kullan` bir şey yapmaz
     yuklenenler: HashSet<PathBuf>,
+    /// Denetimde `iken` döngülerinin kalan turu ([`DENETIM_TUR_SINIRI`])
+    kalan_tur: usize,
+    /// Denetim bir işlevin içinde, sonucu bilinemeyen bir döngüde bırakıldı
+    denetim_durdu: bool,
+    /// Denetimde `rastgele()`: sabit tohumlu, eğitim üretecine dokunmaz
+    denetim_uretec: rand::rngs::StdRng,
 }
 
 /// Değişkenleri ve işlevleri birden çok çalıştırma arasında tutar (REPL için).
@@ -859,6 +960,9 @@ fn calistir_ic(
             .map(Path::to_path_buf),
         yigin: tam_yol.into_iter().collect(),
         yuklenenler: std::mem::take(&mut oturum.yuklenenler),
+        kalan_tur: DENETIM_TUR_SINIRI,
+        denetim_durdu: false,
+        denetim_uretec: rand::SeedableRng::seed_from_u64(0),
     };
     // İşlevler tanımlandıkları satırdan önce de çağrılabilsin
     y.islevleri_kaydet(&deyimler);
@@ -870,6 +974,9 @@ fn calistir_ic(
     oturum.islevler = std::mem::take(&mut y.islevler);
     oturum.yapilar = std::mem::take(&mut y.yapilar);
     oturum.yuklenenler = std::mem::take(&mut y.yuklenenler);
+    if y.denetim_durdu {
+        return Ok(y.ozet);
+    }
     match sonuc? {
         Akis::Normal | Akis::Dondur(_) => Ok(y.ozet),
         Akis::Kir | Akis::Devam => unreachable!("döngü dışı kır/devam çalışırken yakalanır"),
@@ -937,7 +1044,10 @@ impl Yorumlayici<'_, '_> {
                 ifade,
                 satir,
             } => {
-                if tip.is_none() && self.yerinde_ekle(ad, ifade, *satir)? {
+                if tip.is_none()
+                    && (self.yerinde_ekle(ad, ifade, *satir)?
+                        || self.yerinde_topla(ad, ifade, *satir)?)
+                {
                     return Ok(Akis::Normal);
                 }
                 let deger = self.degerlendir(ifade, *satir)?;
@@ -1047,35 +1157,39 @@ impl Yorumlayici<'_, '_> {
                 self.dongu_derinligi -= 1;
                 return sonuc;
             }
+            Deyim::Iken {
+                kosul,
+                govde,
+                satir,
+            } => {
+                self.dongu_derinligi += 1;
+                let sonuc = self.iken(kosul, govde, *satir);
+                self.dongu_derinligi -= 1;
+                return sonuc;
+            }
             Deyim::Islev(islev) => {
                 self.islevler.insert(katla(&islev.ad), Rc::clone(islev));
             }
             Deyim::Yapi(y) => {
                 self.yapilar.insert(katla(&y.ad), Rc::clone(y));
             }
-            Deyim::AlanAtama {
-                nesne,
-                alan,
+            Deyim::HedefAtama {
+                hedef,
+                islec,
                 ifade,
                 satir,
             } => {
-                let hedef = self.degerlendir(nesne, *satir)?;
-                let deger = self.degerlendir(ifade, *satir)?;
-                let Deger::Yapi(y) = hedef else {
-                    return Err(tip_hatasi(
-                        *satir,
-                        format!(
-                            "'{alan}' atanamaz: yalnızca yapı alanları değiştirilebilir, {} verildi",
-                            hedef.tur_adi()
-                        ),
-                    ));
+                let (kok, yol) = self.hedef_coz(hedef, *satir)?;
+                // `a[i] += x`, `a[i] = a[i] + x` gibi: önce eski değer okunur
+                let eski = match islec {
+                    Some(_) => Some(self.hedefte(&kok, &yol, *satir, |d| Ok(d.clone()))?),
+                    None => None,
                 };
-                let tanim = &y.0.tanim;
-                let Some(i) = tanim.alan_sirasi(alan) else {
-                    return Err(bilinmeyen_uye(tanim, alan, *satir));
-                };
-                self.alan_denetle(tanim, i, &deger, *satir)?;
-                y.0.degerler.borrow_mut()[i] = deger;
+                let mut deger = self.degerlendir(ifade, *satir)?;
+                if let (Some(islec), Some(eski)) = (islec, eski) {
+                    deger = ikili_islem(*islec, eski, deger).map_err(|e| satirla(*satir, e))?;
+                }
+                self.hedefe_ata(&kok, &yol, deger, *satir)?;
             }
             Deyim::Kullan { hedef, satir } => self.kullan(hedef, *satir)?,
             Deyim::Dene {
@@ -1087,6 +1201,7 @@ impl Yorumlayici<'_, '_> {
                 let derinlik = (self.derinlik, self.dongu_derinligi, self.kapsamlar.len());
                 match self.blok(govde) {
                     Ok(akis) => return Ok(akis),
+                    Err(e) if self.denetim_durdu => return Err(e),
                     Err(e) => {
                         // Hata bir işlevin içinden gelmiş olabilir: yığını geri al
                         (self.derinlik, self.dongu_derinligi) = (derinlik.0, derinlik.1);
@@ -1132,6 +1247,137 @@ impl Yorumlayici<'_, '_> {
             }
         }
         Ok(Akis::Normal)
+    }
+
+    fn iken(&mut self, kosul: &Ifade, govde: &[Deyim], satir: usize) -> Result<Akis> {
+        let mut komutlu_tur = 0;
+        while self.degerlendir(kosul, satir)?.dogru_mu() {
+            if self.kontrol {
+                if self.kalan_tur == 0 || komutlu_tur >= DENETIM_KOMUTLU_TUR_SINIRI {
+                    if self.derinlik > 0 {
+                        // İşlevin döndüreceği değer bilinemez: yanlış hata vermektense dur
+                        self.denetim_durdu = true;
+                        return Err(calisma_hatasi(satir, "denetim bu döngüde durdu"));
+                    }
+                    break;
+                }
+                self.kalan_tur -= 1;
+            }
+            let komut = self.ozet.komut_sayisi;
+            match self.blok(govde)? {
+                Akis::Kir => break,
+                Akis::Dondur(d) => return Ok(Akis::Dondur(d)),
+                Akis::Normal | Akis::Devam => {}
+            }
+            komutlu_tur += usize::from(self.ozet.komut_sayisi != komut);
+        }
+        Ok(Akis::Normal)
+    }
+
+    /// Atama hedefini köküne ve oradan inilecek indekslere ayırır:
+    /// `m[0][i]` → (`m`, `[0, i]`), `p.x[2]` → (`p`nin `x` alanı, `[2]`).
+    /// Yapılar paylaşıldığı için yol en içteki yapının alanından başlar.
+    fn hedef_coz(&mut self, hedef: &Ifade, satir: usize) -> Result<(Kok, Vec<Deger>)> {
+        self.yigin_denetle(satir)?;
+        match hedef {
+            Ifade::Degisken(ad) if self.oku(ad).is_some() => {
+                Ok((Kok::Degisken(ad.clone()), Vec::new()))
+            }
+            Ifade::Indeks(n, i) => {
+                let (kok, mut yol) = self.hedef_coz(n, satir)?;
+                yol.push(self.degerlendir(i, satir)?);
+                Ok((kok, yol))
+            }
+            Ifade::Uye(n, ad) => {
+                let (kok, mut yol) = self.hedef_coz(n, satir)?;
+                let yapi = self.hedefte(&kok, &yol, satir, |d| match d {
+                    Deger::Yapi(y) => Ok(Some(y.clone())),
+                    Deger::Sozluk(_) => Ok(None),
+                    diger => Err(tip_hatasi(
+                        satir,
+                        format!(
+                            "'{ad}' atanamaz: yalnızca yapı alanları ve sözlük öğeleri değiştirilebilir, {} verildi",
+                            diger.tur_adi()
+                        ),
+                    )),
+                })?;
+                let Some(y) = yapi else {
+                    yol.push(Deger::Metin(ad.clone()));
+                    return Ok((kok, yol));
+                };
+                let i =
+                    y.0.tanim
+                        .alan_sirasi(ad)
+                        .ok_or_else(|| bilinmeyen_uye(&y.0.tanim, ad, satir))?;
+                Ok((Kok::Alan(y, i), Vec::new()))
+            }
+            diger => Ok((Kok::Gecici(self.degerlendir(diger, satir)?), Vec::new())),
+        }
+    }
+
+    /// Hedefin şu anki değerini kopyalamadan `f`ye verir.
+    fn hedefte<T>(
+        &self,
+        kok: &Kok,
+        yol: &[Deger],
+        satir: usize,
+        f: impl FnOnce(&Deger) -> Result<T>,
+    ) -> Result<T> {
+        match kok {
+            Kok::Degisken(ad) => f(yurut(
+                self.oku(ad).expect("hedef çözülürken bulundu"),
+                yol,
+                satir,
+            )?),
+            Kok::Alan(y, i) => f(yurut(&y.0.degerler.borrow()[*i], yol, satir)?),
+            Kok::Gecici(d) => f(yurut(d, yol, satir)?),
+        }
+    }
+
+    fn hedefe_ata(&mut self, kok: &Kok, yol: &[Deger], deger: Deger, satir: usize) -> Result<()> {
+        // Kökün yazılan tipinden öğenin tipine: `Liste[Sayı]` → `Sayı`
+        let (kok_tipi, gorunen) = match kok {
+            Kok::Degisken(ad) => (self.tipler.last().and_then(|k| k.get(ad)), ad.clone()),
+            Kok::Alan(y, i) if yol.is_empty() => {
+                self.alan_denetle(&y.0.tanim, *i, &deger, satir)?;
+                (None, String::new())
+            }
+            Kok::Alan(y, i) => {
+                let alan = &y.0.tanim.alanlar[*i];
+                (alan.tip.as_ref(), format!("{}.{}", y.ad(), alan.ad))
+            }
+            Kok::Gecici(_) => (None, String::new()),
+        };
+        let mut oge_tipi = kok_tipi;
+        for _ in yol {
+            oge_tipi = match oge_tipi {
+                Some(Tip::Liste(t) | Tip::Sozluk(t)) => Some(t),
+                _ => None,
+            };
+        }
+        if let (Some(t), Some(kok_tipi)) = (oge_tipi, kok_tipi) {
+            if !t.uyar(&deger) {
+                return Err(tip_hatasi(
+                    satir,
+                    format!(
+                        "'{gorunen}' {kok_tipi} tipinde; öğesine {} değeri atanamaz ({})",
+                        Tip::degerin(&deger),
+                        kisa(&deger)
+                    ),
+                ));
+            }
+        }
+        match kok {
+            Kok::Degisken(ad) => match self.kapsamlar.last_mut().and_then(|k| k.get_mut(ad)) {
+                Some(d) => oge_ata(d, yol, deger, satir),
+                None => Err(calisma_hatasi(satir, dis_degisken_metni(ad))),
+            },
+            Kok::Alan(y, i) => oge_ata(&mut y.0.degerler.borrow_mut()[*i], yol, deger, satir),
+            Kok::Gecici(_) => Err(calisma_hatasi(
+                satir,
+                "Atamanın sol tarafı bir değişkenin öğesi ya da bir yapının alanı olmalı",
+            )),
+        }
     }
 
     fn kullan(&mut self, hedef: &Kullanim, satir: usize) -> Result<()> {
@@ -1220,6 +1466,36 @@ impl Yorumlayici<'_, '_> {
                 Ok(())
             }
         }
+    }
+
+    /// `l = l + x` (`l += x`): yerel liste ya da metne kopyalamadan ekler. Sonuç normal
+    /// yolla aynıdır; döngüde metin ya da liste biriktirmek O(n²) olmaz.
+    fn yerinde_topla(&mut self, ad: &str, ifade: &Ifade, satir: usize) -> Result<bool> {
+        let Ifade::Ikili(Islec::Topla, sol, sag) = ifade else {
+            return Ok(false);
+        };
+        let uygun = matches!(sol.as_ref(), Ifade::Degisken(n) if n == ad)
+            && match self.kapsamlar.last().and_then(|k| k.get(ad)) {
+                Some(Deger::Metin(_)) => true,
+                Some(Deger::Liste(_)) => !self.tipler.last().is_some_and(|k| k.contains_key(ad)),
+                _ => false,
+            };
+        if !uygun {
+            return Ok(false);
+        }
+        let deger = self.degerlendir(sag, satir)?;
+        let hedef = self.kapsamlar.last_mut().and_then(|k| k.get_mut(ad));
+        match (hedef, deger) {
+            (Some(Deger::Liste(l)), Deger::Liste(yeni)) => l.extend(yeni),
+            (Some(Deger::Metin(m)), Deger::Metin(yeni)) => m.push_str(&yeni),
+            (Some(d), deger) => {
+                let sonuc =
+                    ikili_islem(Islec::Topla, d.clone(), deger).map_err(|e| satirla(satir, e))?;
+                self.ata_denetle(ad, sonuc, satir)?;
+            }
+            (None, _) => unreachable!("değişken yukarıda bulundu"),
+        }
+        Ok(true)
     }
 
     /// Değişkene atar; tipi yazılarak tanımlandıysa değer o tipe uymalı.
@@ -1321,6 +1597,9 @@ impl Yorumlayici<'_, '_> {
             Ifade::Degisken(ad) => match self.oku(ad) {
                 Some(d) => d.clone(),
                 None => {
+                    if let Some(i) = self.islev_degeri(ad) {
+                        return Ok(Deger::Islev(i));
+                    }
                     let adlar = self.bilinen_adlar();
                     let mut mesaj = format!("Tanımsız değişken '{ad}'");
                     if let Some(m) = modul::bul(&katla(ad)) {
@@ -1332,7 +1611,12 @@ impl Yorumlayici<'_, '_> {
                 }
             },
             Ifade::Degil(i) => Deger::Mantiksal(!self.degerlendir(i, satir)?.dogru_mu()),
-            Ifade::Eksi(i) => Deger::Sayi(-self.degerlendir(i, satir)?.sayi("eksi")?),
+            Ifade::Eksi(i) => match self.degerlendir(i, satir)? {
+                l @ Deger::Liste(_) => {
+                    ikili_islem(Islec::Carp, l, Deger::Sayi(-1.0)).map_err(|e| satirla(satir, e))?
+                }
+                d => Deger::Sayi(-d.sayi("eksi")?),
+            },
             Ifade::Ikili(Islec::Ve, a, b) => {
                 let sol = self.degerlendir(a, satir)?;
                 if !sol.dogru_mu() {
@@ -1455,6 +1739,13 @@ impl Yorumlayici<'_, '_> {
                     ));
                 }
                 if let Deger::Yapi(y) = &nesne {
+                    // İşlev tutan alan: `bu.kayip(a, b)`
+                    if let Some(i) = y.0.tanim.alan_sirasi(ad) {
+                        let alan = y.0.degerler.borrow()[i].clone();
+                        if let Deger::Islev(f) = alan {
+                            return self.islev_degeri_cagir(&f, degerler, satir);
+                        }
+                    }
                     let tanim = Rc::clone(&y.0.tanim);
                     let Some(islev) = tanim.yontem(ad).cloned() else {
                         if tanim.alan_sirasi(ad).is_some() {
@@ -1487,6 +1778,36 @@ impl Yorumlayici<'_, '_> {
                 let indeks = self.degerlendir(indeks, satir)?;
                 indeksle(&liste, &indeks, satir)?
             }
+            Ifade::Dilim(kaynak, bas, son) => {
+                let mut uc = |i: &Option<Box<Ifade>>| -> Result<Option<Deger>> {
+                    i.as_ref().map(|i| self.degerlendir(i, satir)).transpose()
+                };
+                let (bas, son) = (uc(bas)?, uc(son)?);
+                // Değişkendeki listenin yalnızca dilimi kopyalanır
+                if let Ifade::Degisken(ad) = kaynak.as_ref() {
+                    if let Some(d) = self.oku(ad) {
+                        return dilimle(d, bas, son, satir);
+                    }
+                }
+                let d = self.degerlendir(kaynak, satir)?;
+                dilimle(&d, bas, son, satir)?
+            }
+            Ifade::DegerCagrisi(islev, argumanlar) => {
+                let islev = self.degerlendir(islev, satir)?;
+                let degerler = argumanlar
+                    .iter()
+                    .map(|a| self.degerlendir(a, satir))
+                    .collect::<Result<Vec<_>>>()?;
+                match islev {
+                    Deger::Islev(f) => self.islev_degeri_cagir(&f, degerler, satir)?,
+                    diger => {
+                        return Err(tip_hatasi(
+                            satir,
+                            format!("{} değeri işlev gibi çağrılamaz", diger.tur_adi()),
+                        ))
+                    }
+                }
+            }
             Ifade::Dsl {
                 ad,
                 ham,
@@ -1497,6 +1818,12 @@ impl Yorumlayici<'_, '_> {
                     // `veri = veri_yukle(...)`: yüklenen veri bir değer olur
                     return Ok(nesne::veri_degeri(self.dil, Some(&Arg::Metin(ham.clone()))));
                 }
+                if matches!(ad.as_str(), "tahmin" | "tahmin_et") {
+                    // `t = tahmin(...)`: sayılarla hesap yapılabilsin
+                    if let Some(t) = self.dil.son_tahmin_al() {
+                        return Ok(nesne::tahmin_degeri(t));
+                    }
+                }
                 Deger::from(&deger)
             }
             Ifade::Cagri {
@@ -1505,10 +1832,20 @@ impl Yorumlayici<'_, '_> {
                 adlandirilmis,
             } => {
                 let katli = katla(ad);
-                if let Some(tanim) = self.yapilar.get(&katli).cloned() {
+                // İşlev tutan değişken aynı adlı işlevden önce gelir (parametre gibi)
+                let degiskende = match self.oku(ad) {
+                    Some(Deger::Islev(f)) => Some(f.clone()),
+                    _ => None,
+                };
+                if let Some(tanim) = self
+                    .yapilar
+                    .get(&katli)
+                    .filter(|_| degiskende.is_none())
+                    .cloned()
+                {
                     return self.yapi_kur(&tanim, argumanlar, adlandirilmis, satir);
                 }
-                if !self.islevler.contains_key(&katli) {
+                if degiskende.is_none() && !self.islevler.contains_key(&katli) {
                     if katli == "model" {
                         if let Some((a, _)) = adlandirilmis.first() {
                             return Err(tip_hatasi(
@@ -1537,7 +1874,10 @@ impl Yorumlayici<'_, '_> {
                         format!("'{ad}' adlandırılmış argüman almaz ('{a}')"),
                     ));
                 }
-                self.cagir(ad, degerler, satir)?
+                match degiskende {
+                    Some(f) => self.islev_degeri_cagir(&f, degerler, satir)?,
+                    None => self.cagir(ad, degerler, satir)?,
+                }
             }
         })
     }
@@ -1565,19 +1905,77 @@ impl Yorumlayici<'_, '_> {
         Ok(a)
     }
 
+    /// `ad` bir işlevin adıysa değeri (aynı adlı değişken yoksa kullanılır).
+    fn islev_degeri(&self, ad: &str) -> Option<IslevDegeri> {
+        let katli = katla(ad);
+        if let Some(i) = self.islevler.get(&katli) {
+            return Some(IslevDegeri(IslevTuru::Kullanici(Rc::clone(i))));
+        }
+        YERLESIK_ISLEVLER
+            .iter()
+            .find(|a| **a == katli)
+            .map(|a| IslevDegeri(IslevTuru::Yerlesik(a)))
+    }
+
+    /// Betikte çağrılabilen bir ad mı (model komutu argümanlarındaki `yogun(...)`,
+    /// `adam(...)` değil)?
+    fn cagrilabilir(&self, ad: &str) -> bool {
+        let katli = katla(ad);
+        self.islevler.contains_key(&katli)
+            || YERLESIK_ISLEVLER.contains(&katli.as_str())
+            || matches!(self.oku(ad), Some(Deger::Islev(_)))
+    }
+
+    fn islev_degeri_cagir(
+        &mut self,
+        islev: &IslevDegeri,
+        argumanlar: Vec<Deger>,
+        satir: usize,
+    ) -> Result<Deger> {
+        match &islev.0 {
+            IslevTuru::Kullanici(i) => self.islev_cagir(i, &i.ad, argumanlar, None, satir),
+            IslevTuru::Yerlesik(ad) => self
+                .yerlesik_cagir(ad, argumanlar, satir)
+                .expect("yerleşik işlev adı"),
+        }
+    }
+
+    fn yerlesik_cagir(
+        &mut self,
+        ad: &str,
+        argumanlar: Vec<Deger>,
+        satir: usize,
+    ) -> Option<Result<Deger>> {
+        if ad == "rastgele" {
+            return Some(if self.kontrol {
+                rastgele(&argumanlar, satir, &mut self.denetim_uretec)
+            } else {
+                crate::rastgele::ile(|r| rastgele(&argumanlar, satir, r))
+            });
+        }
+        yerlesik(ad, argumanlar, satir, self.kontrol, &mut *self.gozlemci)
+    }
+
     fn cagir(&mut self, ad: &str, argumanlar: Vec<Deger>, satir: usize) -> Result<Deger> {
         let katli = katla(ad);
         if let Some(islev) = self.islevler.get(&katli).cloned() {
             return self.islev_cagir(&islev, &islev.ad, argumanlar, None, satir);
         }
-        yerlesik(&katli, argumanlar, satir, &mut *self.gozlemci).unwrap_or_else(|| {
-            let adlar = self.bilinen_adlar();
-            let mut mesaj = format!("Bilinmeyen işlev '{ad}'");
-            if let Some(o) = oneri(ad, adlar.iter().map(String::as_str)) {
-                mesaj.push_str(&format!(" — '{o}' mi demek istediniz?"));
-            }
-            Err(calisma_hatasi(satir, mesaj))
-        })
+        self.yerlesik_cagir(&katli, argumanlar, satir)
+            .unwrap_or_else(|| {
+                if let Some(d) = self.oku(ad) {
+                    return Err(tip_hatasi(
+                        satir,
+                        format!("'{ad}' bir {}, işlev değil; çağrılamaz", d.tur_adi()),
+                    ));
+                }
+                let adlar = self.bilinen_adlar();
+                let mut mesaj = format!("Bilinmeyen işlev '{ad}'");
+                if let Some(o) = oneri(ad, adlar.iter().map(String::as_str)) {
+                    mesaj.push_str(&format!(" — '{o}' mi demek istediniz?"));
+                }
+                Err(calisma_hatasi(satir, mesaj))
+            })
     }
 
     /// Kullanıcı işlevini (ya da `bu` ile bir yapı yöntemini) çağırır.
@@ -1830,14 +2228,10 @@ impl Yorumlayici<'_, '_> {
                 ad,
                 argumanlar,
                 adlandirilmis,
-            } if !self.islevler.contains_key(&katla(ad))
-                && !YERLESIK_ISLEVLER.contains(&katla(ad).as_str()) =>
-            {
-                argumanlar
-                    .iter()
-                    .chain(adlandirilmis.iter().map(|(_, i)| i))
-                    .all(|i| self.arg_uygun(i))
-            }
+            } if !self.cagrilabilir(ad) => argumanlar
+                .iter()
+                .chain(adlandirilmis.iter().map(|(_, i)| i))
+                .all(|i| self.arg_uygun(i)),
             Ifade::Liste(l) => l.iter().all(|i| self.arg_uygun(i)),
             diger => self.tanimli(diger),
         }
@@ -1852,6 +2246,11 @@ impl Yorumlayici<'_, '_> {
             Ifade::Sozluk(c) => c.iter().all(|(a, d)| self.tanimli(a) && self.tanimli(d)),
             Ifade::Degil(i) | Ifade::Eksi(i) => self.tanimli(i),
             Ifade::Ikili(_, a, b) | Ifade::Indeks(a, b) => self.tanimli(a) && self.tanimli(b),
+            Ifade::Dilim(a, bas, son) => [Some(a), bas.as_ref(), son.as_ref()]
+                .into_iter()
+                .flatten()
+                .all(|i| self.tanimli(i)),
+            Ifade::DegerCagrisi(f, a) => self.tanimli(f) && a.iter().all(|i| self.tanimli(i)),
             Ifade::Uye(n, _) => self.katman_ad_alani_mi(n) || self.tanimli(n),
             Ifade::Cagri {
                 argumanlar,
@@ -1889,9 +2288,7 @@ impl Yorumlayici<'_, '_> {
                 ad,
                 argumanlar,
                 adlandirilmis,
-            } if !self.islevler.contains_key(&katla(ad))
-                && !YERLESIK_ISLEVLER.contains(&katla(ad).as_str()) =>
-            {
+            } if !self.cagrilabilir(ad) => {
                 let mut a = Argumanlar::default();
                 for i in argumanlar {
                     a.konumsal.push(self.arg_degerlendir(i, satir)?);
@@ -1954,7 +2351,14 @@ impl Yorumlayici<'_, '_> {
             Ifade::Ikili(_, a, b) | Ifade::Indeks(a, b) => {
                 self.hesaplanabilir(a) && self.hesaplanabilir(b)
             }
-            Ifade::Cagri { .. } | Ifade::Dsl { .. } | Ifade::Yontem { .. } => false,
+            Ifade::Dilim(a, bas, son) => [Some(a), bas.as_ref(), son.as_ref()]
+                .into_iter()
+                .flatten()
+                .all(|i| self.hesaplanabilir(i)),
+            Ifade::Cagri { .. }
+            | Ifade::Dsl { .. }
+            | Ifade::Yontem { .. }
+            | Ifade::DegerCagrisi(..) => false,
         }
     }
 
@@ -2088,6 +2492,7 @@ fn deger_arg(d: &Deger) -> std::result::Result<Arg, String> {
         Deger::Optimizer(o) => Arg::Cagri(katla(&o.ad), o.argumanlar.clone()),
         Deger::Sozluk(_) => return Err("Model komutuna sözlük verilemez".into()),
         Deger::Yapi(y) => return Err(format!("Model komutuna {} yapısı verilemez", y.ad())),
+        Deger::Islev(i) => return Err(format!("Model komutuna '{}' işlevi verilemez", i.ad())),
         Deger::Model(_) | Deger::Veri(_) | Deger::Modul(_) => {
             return Err(format!(
                 "Bu komuta {} değeri verilemez; yöntemini kullanın (ör. model.egit(veri))",
@@ -2130,6 +2535,8 @@ fn ifade_satiri(govde: &[Deyim]) -> Option<usize> {
         | Deyim::HamDsl { satir, .. }
         | Deyim::Her { satir, .. }
         | Deyim::Tekrarla { satir, .. }
+        | Deyim::Iken { satir, .. }
+        | Deyim::HedefAtama { satir, .. }
         | Deyim::Dondur { satir, .. }
         | Deyim::Kir { satir }
         | Deyim::Devam { satir }
@@ -2187,6 +2594,18 @@ fn anahtar_deger(parca: &str) -> Option<(&str, &str)> {
 
 fn ikili_islem(islec: Islec, sol: Deger, sag: Deger) -> Result<Deger> {
     use Deger::*;
+    if !matches!(islec, Islec::Esit | Islec::EsitDegil) {
+        if let (Islev(i), _) | (_, Islev(i)) = (&sol, &sag) {
+            return Err(TurkError::TypeError(format!(
+                "'{0}' bir işlev; değerini kullanmak için {0}(...) ile çağırın",
+                i.ad()
+            )));
+        }
+    }
+    let aritmetik = matches!(
+        islec,
+        Islec::Topla | Islec::Cikar | Islec::Carp | Islec::Bol | Islec::Mod
+    );
     Ok(match (islec, sol, sag) {
         (Islec::Topla, Sayi(a), Sayi(b)) => Sayi(a + b),
         (Islec::Topla, Metin(a), b) => Metin(format!("{a}{b}")),
@@ -2194,6 +2613,33 @@ fn ikili_islem(islec: Islec, sol: Deger, sag: Deger) -> Result<Deger> {
         (Islec::Topla, Liste(mut a), Liste(b)) => {
             a.extend(b);
             Liste(a)
+        }
+        // Liste ile sayı: öğe öğe (`[1, 2] * 2` → `[2, 4]`)
+        (islec, Liste(a), b @ (Sayi(_) | Mantiksal(_))) if aritmetik => Liste(
+            a.into_iter()
+                .map(|x| ikili_islem(islec, sayisal_oge(x)?, b.clone()))
+                .collect::<Result<_>>()?,
+        ),
+        (islec, a @ (Sayi(_) | Mantiksal(_)), Liste(b)) if aritmetik => Liste(
+            b.into_iter()
+                .map(|x| ikili_islem(islec, a.clone(), sayisal_oge(x)?))
+                .collect::<Result<_>>()?,
+        ),
+        // Eşit uzunlukta iki liste: öğe öğe (`+` yukarıda birleştirir)
+        (islec, Liste(a), Liste(b)) if aritmetik => {
+            if a.len() != b.len() {
+                return Err(TurkError::ValueError(format!(
+                    "Liste uzunlukları farklı: {} ve {}",
+                    a.len(),
+                    b.len()
+                )));
+            }
+            Liste(
+                a.into_iter()
+                    .zip(b)
+                    .map(|(x, y)| ikili_islem(islec, sayisal_oge(x)?, sayisal_oge(y)?))
+                    .collect::<Result<_>>()?,
+            )
         }
         (Islec::Esit, a, b) => Mantiksal(a == b),
         (Islec::EsitDegil, a, b) => Mantiksal(a != b),
@@ -2232,6 +2678,18 @@ fn ikili_islem(islec: Islec, sol: Deger, sag: Deger) -> Result<Deger> {
             }
         }
     })
+}
+
+/// Öğe öğe liste işleminde yalnızca sayılar ve iç listeler olur.
+fn sayisal_oge(d: Deger) -> Result<Deger> {
+    match d {
+        Deger::Sayi(_) | Deger::Mantiksal(_) | Deger::Liste(_) => Ok(d),
+        diger => Err(TurkError::TypeError(format!(
+            "Liste işlemi yalnızca sayı listelerinde yapılır; listede {} var ({})",
+            diger.tur_adi(),
+            kisa(&diger)
+        ))),
+    }
 }
 
 /// Aritmetik sonucu sonlu değilse (taşma, NaN) açıklayıcı hata verir;
@@ -2285,22 +2743,182 @@ fn indeksle(liste: &Deger, indeks: &Deger, satir: usize) -> Result<Deger> {
             ))
         }
     };
+    Ok(ogeler[konum(indeks, ogeler.len(), satir)?].clone())
+}
+
+/// İndeksin `n` öğeli bir dizideki konumu (negatif indeks sondan).
+fn konum(indeks: f64, n: usize, satir: usize) -> Result<usize> {
     if indeks.fract() != 0.0 {
         return Err(deger_hatasi(
             satir,
             format!("İndeks tam sayı olmalı, gelen {}", sayi_yaz(indeks)),
         ));
     }
-    let n = ogeler.len() as i64;
     let k = indeks as i64;
-    let gercek = if k < 0 { n + k } else { k };
-    if gercek < 0 || gercek >= n {
-        return Err(deger_hatasi(
-            satir,
-            format!("İndeks {} sınır dışında (uzunluk {n})", sayi_yaz(indeks)),
-        ));
+    let gercek = if k < 0 {
+        (n as i64).saturating_add(k)
+    } else {
+        k
+    };
+    usize::try_from(gercek)
+        .ok()
+        .filter(|&g| g < n)
+        .ok_or_else(|| {
+            deger_hatasi(
+                satir,
+                format!("İndeks {} sınır dışında (uzunluk {n})", sayi_yaz(indeks)),
+            )
+        })
+}
+
+/// `a[bas:son]`: `bas` dahil, `son` hariç; negatif uç sondan sayar. Sınırı aşan uç
+/// dizinin ucuna çekilir, bu yüzden dilim hata vermez, kısalır.
+fn dilimle(d: &Deger, bas: Option<Deger>, son: Option<Deger>, satir: usize) -> Result<Deger> {
+    let n = match d {
+        Deger::Liste(l) | Deger::Demet(l) => l.len(),
+        Deger::Metin(m) => m.chars().count(),
+        diger => {
+            return Err(tip_hatasi(
+                satir,
+                format!("{} dilimlenemez", diger.tur_adi()),
+            ))
+        }
+    };
+    let uc = |u: Option<Deger>, yoksa: usize| -> Result<usize> {
+        let Some(u) = u else { return Ok(yoksa) };
+        let x = u.sayi("dilim").map_err(|e| satirla(satir, e))?;
+        if x.fract() != 0.0 {
+            return Err(deger_hatasi(
+                satir,
+                format!("Dilimin uçları tam sayı olmalı, gelen {}", sayi_yaz(x)),
+            ));
+        }
+        let x = if x < 0.0 { x + n as f64 } else { x };
+        Ok(x.clamp(0.0, n as f64) as usize)
+    };
+    let (bas, son) = (uc(bas, 0)?, uc(son, n)?);
+    let son = son.max(bas);
+    Ok(match d {
+        Deger::Liste(l) => Deger::Liste(l[bas..son].to_vec()),
+        Deger::Demet(l) => Deger::Demet(l[bas..son].to_vec()),
+        Deger::Metin(m) => Deger::Metin(m.chars().skip(bas).take(son - bas).collect()),
+        _ => unreachable!("yukarıda denetlendi"),
+    })
+}
+
+fn degistirilemez(d: &Deger, satir: usize) -> TurkError {
+    let neden = match d {
+        Deger::Demet(_) => "; listeye çevirin: d.liste()",
+        Deger::Metin(_) => "; yeni bir metin oluşturun: m.degistir(eski, yeni)",
+        _ => "",
+    };
+    tip_hatasi(
+        satir,
+        format!("{} değerinin öğesi değiştirilemez{neden}", d.tur_adi()),
+    )
+}
+
+/// Atama hedefinde `yol`daki indekslerle iner (kopyalamadan).
+fn yurut<'a>(mut d: &'a Deger, yol: &[Deger], satir: usize) -> Result<&'a Deger> {
+    for i in yol {
+        d = match (d, i) {
+            (Deger::Liste(l), i) => {
+                &l[konum(
+                    i.sayi("indeks").map_err(|e| satirla(satir, e))?,
+                    l.len(),
+                    satir,
+                )?]
+            }
+            (Deger::Sozluk(s), Deger::Metin(k)) => match s.iter().find(|(a, _)| a == k) {
+                Some((_, d)) => d,
+                None => return Err(sozlukten_al(s, k, satir).expect_err("anahtar yok")),
+            },
+            (Deger::Sozluk(_), i) => return Err(anahtar_hatasi(i, satir)),
+            (diger, _) => return Err(degistirilemez(diger, satir)),
+        };
     }
-    Ok(ogeler[gercek as usize].clone())
+    Ok(d)
+}
+
+fn anahtar_hatasi(i: &Deger, satir: usize) -> TurkError {
+    tip_hatasi(
+        satir,
+        format!("Sözlük anahtarı metin olmalı, {} geldi", i.tur_adi()),
+    )
+}
+
+/// `d[yol...] = deger`. Sözlükte olmayan son anahtar eklenir.
+fn oge_ata(d: &mut Deger, yol: &[Deger], deger: Deger, satir: usize) -> Result<()> {
+    let Some((i, kalan)) = yol.split_first() else {
+        *d = deger;
+        return Ok(());
+    };
+    match (d, i) {
+        (Deger::Liste(l), i) => {
+            let k = konum(
+                i.sayi("indeks").map_err(|e| satirla(satir, e))?,
+                l.len(),
+                satir,
+            )?;
+            oge_ata(&mut l[k], kalan, deger, satir)
+        }
+        (Deger::Sozluk(s), Deger::Metin(k)) => match s.iter().position(|(a, _)| a == k) {
+            Some(j) => oge_ata(&mut s[j].1, kalan, deger, satir),
+            None if kalan.is_empty() => {
+                s.push((k.clone(), deger));
+                Ok(())
+            }
+            None => Err(sozlukten_al(s, k, satir).expect_err("anahtar yok")),
+        },
+        (Deger::Sozluk(_), i) => Err(anahtar_hatasi(i, satir)),
+        (diger, _) => Err(degistirilemez(diger, satir)),
+    }
+}
+
+/// `rastgele()`: 0 (dahil) ile 1 arası sayı; `rastgele(a, b)`: a ile b arası tam sayı
+/// (ikisi de dahil); `rastgele(liste)`: listeden bir öğe. `tohum(n)` ile yinelenir.
+fn rastgele(a: &[Deger], satir: usize, r: &mut rand::rngs::StdRng) -> Result<Deger> {
+    use rand::Rng;
+    match a {
+        [] => Ok(Deger::Sayi(r.gen::<f64>())),
+        [Deger::Liste(l) | Deger::Demet(l)] if l.is_empty() => {
+            Err(deger_hatasi(satir, "rastgele: liste boş"))
+        }
+        [Deger::Liste(l) | Deger::Demet(l)] => Ok(l[r.gen_range(0..l.len())].clone()),
+        [d] => Err(tip_hatasi(
+            satir,
+            format!(
+                "rastgele: tek argüman bir liste olmalı, {} geldi; tam sayı için rastgele(1, 6)",
+                d.tur_adi()
+            ),
+        )),
+        [x, y] => {
+            // f64'ün tam temsil ettiği tam sayılar
+            const SINIR: f64 = 9_007_199_254_740_992.0;
+            let uc = |d: &Deger| -> Result<i64> {
+                let x = d.sayi("rastgele").map_err(|e| satirla(satir, e))?;
+                if x.fract() != 0.0 || x.abs() > SINIR {
+                    return Err(deger_hatasi(
+                        satir,
+                        format!("rastgele: uçlar tam sayı olmalı, gelen {}", sayi_yaz(x)),
+                    ));
+                }
+                Ok(x as i64)
+            };
+            let (x, y) = (uc(x)?, uc(y)?);
+            if x > y {
+                return Err(deger_hatasi(
+                    satir,
+                    format!("rastgele({x}, {y}): ilk sayı ikinciden büyük olamaz"),
+                ));
+            }
+            Ok(Deger::Sayi(r.gen_range(x..=y) as f64))
+        }
+        _ => Err(tip_hatasi(
+            satir,
+            format!("'rastgele' 0-2 argüman bekliyor, {} verildi", a.len()),
+        )),
+    }
 }
 
 fn sozlukten_al(s: &[(String, Deger)], anahtar: &str, satir: usize) -> Result<Deger> {
@@ -2580,6 +3198,7 @@ fn yerlesik(
     ad: &str,
     a: Vec<Deger>,
     satir: usize,
+    kontrol: bool,
     gozlemci: &mut dyn FnMut(BetikOlay),
 ) -> Option<Result<Deger>> {
     let arg_sayisi = |beklenen: &str, uygun: bool| -> Result<()> {
@@ -2609,6 +3228,26 @@ fn yerlesik(
                     .join(" ");
                 gozlemci(BetikOlay::Yazdir(&metin));
                 Deger::Yok
+            }
+            "girdi" => {
+                arg_sayisi("0-1", a.len() <= 1)?;
+                if kontrol {
+                    // Denetim kullanıcıyı beklemez; "0" sayıya da çevrilebilir
+                    return Ok(Deger::Metin("0".into()));
+                }
+                let istem = a.first().map(ToString::to_string).unwrap_or_default();
+                let mut cevap = None;
+                gozlemci(BetikOlay::Girdi {
+                    istem: &istem,
+                    cevap: &mut cevap,
+                });
+                // Boş RuntimeError "ad tanınmadı" demek olduğundan mesaj hep doludur
+                Deger::Metin(cevap.ok_or_else(|| {
+                    calisma_hatasi(
+                        satir,
+                        "girdi(): okunacak girdi yok (giriş bitti ya da bu ortamda klavyeden okunamıyor)",
+                    )
+                })?)
             }
             "uzunluk" => {
                 arg_sayisi("1", a.len() == 1)?;
@@ -2766,6 +3405,291 @@ mod tests {
         let bulgular = cozumle::bulgular(kaynak, None).unwrap();
         assert!(bulgular.is_empty(), "yanlış alarm: {bulgular:?}\n{kaynak}");
         Ok(cikti)
+    }
+
+    fn hata_metni(kaynak: &str) -> String {
+        calistir_yakala(kaynak)
+            .map(|c| panic!("hata bekleniyordu, çıktı {c:?}\n{kaynak}"))
+            .unwrap_err()
+            .to_string()
+    }
+
+    fn denetle(kaynak: &str) -> Result<BetikOzeti> {
+        anlamsal_denetle(kaynak, None)?;
+        calistir(&mut TurkDil::new(), kaynak, true, &mut |_| {})
+    }
+
+    /// (betik, beklenen çıktı satırları)
+    fn ciktilar(vakalar: &[(&str, &[&str])]) {
+        for (kaynak, beklenen) in vakalar {
+            let c = calistir_yakala(kaynak).unwrap_or_else(|e| panic!("{e}\n{kaynak}"));
+            assert_eq!(c, *beklenen, "{kaynak}");
+            denetle(kaynak).unwrap_or_else(|e| panic!("denetle: {e}\n{kaynak}"));
+        }
+    }
+
+    #[test]
+    fn iken_dongusu() {
+        ciktilar(&[
+            ("i = 0\niken i < 3 {\n yazdir(i)\n i += 1\n}", &["0", "1", "2"]),
+            (
+                "i = 0\niken (doğru) {\n i += 1\n eğer i == 2 { devam }\n eğer i > 3 { kır }\n yazdir(i)\n}",
+                &["1", "3"],
+            ),
+            (
+                "işlev ilk(l) {\n i = 0\n iken i < uzunluk(l) {\n  eğer l[i] > 2 { döndür l[i] }\n  i += 1\n }\n}\nyazdir(ilk([1, 5, 9]))",
+                &["5"],
+            ),
+            // Eski betiklerdeki değişken adı çalışmaya devam eder
+            ("iken = 1\niken += 1\nyazdir(iken)", &["2"]),
+        ]);
+        assert!(hata_metni("iken doğru").contains("'{' ile bitmeli"));
+        assert!(hata_metni("iken { }").contains("Satır 1"));
+    }
+
+    #[test]
+    fn denetim_sonsuz_dongude_takilmaz() {
+        // Denetimde eğitim yapılmaz: koşul hiç yanlış olmaz ama denetim biter
+        for kaynak in [
+            "iken doğru { x = 1 }\nyazdir(x)",
+            "işlev oku() -> Sayı {\n iken doğru {\n  c = girdi(\"> \")\n  eğer c == \"5\" { döndür 5 }\n }\n döndür 0\n}\nyazdir(1 / oku())",
+            "işlev zar() -> Sayı {\n iken doğru {\n  x = rastgele(1, 6)\n  eğer x == 6 { döndür x }\n }\n döndür 0\n}\nyazdir(1 / zar())",
+            "model_olustur()\nkatman_ekle(yogun(2, 1, \"sigmoid\"))\nderle(adam(0.1), mse())\nveri_yukle(\"xor\")\niken dogruluk() < 0.9 { egit(5, 4) }",
+            "dene { iken doğru { x = 1 } } yakala { yazdir(1) }",
+        ] {
+            denetle(kaynak).unwrap_or_else(|e| panic!("{e}\n{kaynak}"));
+        }
+    }
+
+    #[test]
+    fn birlesik_atama() {
+        ciktilar(&[
+            (
+                "x = 10\nx += 2\nx -= 4\nx *= 3\nx /= 2\nx %= 7\nyazdir(x)",
+                &["5"],
+            ),
+            ("m = \"a\"\nm += \"b\"\nm += 1\nyazdir(m)", &["ab1"]),
+            (
+                "l = [1]\nk = l\nl += [2, 3]\nyazdir(l, k)",
+                &["[1, 2, 3] [1]"],
+            ),
+            // `*` toplamadan önce: sağ taraf bütündür
+            ("x = 2\nx *= 1 + 2\nyazdir(x)", &["6"]),
+            (
+                "yapı S {\n n: Sayı = 0\n işlev art() {\n  bu.n += 1\n }\n}\ns = S()\ns.art()\ns.n *= 5\nyazdir(s.n)",
+                &["5"],
+            ),
+        ]);
+        assert!(hata_metni("x += 1").contains("Tanımsız değişken 'x'"));
+        assert!(hata_metni("x: Sayı = 1\nx += \"a\"").contains("Sayı tipinde"));
+        assert!(hata_metni("egit += 1").contains("komut adı"));
+        assert!(hata_metni("f() += 1").contains("solunda"));
+    }
+
+    #[test]
+    fn oge_atama() {
+        ciktilar(&[
+            (
+                "x = [1, 2, 3]\ny = x\nx[0] = 5\nx[-1] *= 10\nyazdir(x, y)",
+                &["[5, 2, 30] [1, 2, 3]"],
+            ),
+            (
+                "a = {\"x\": 1}\na[\"y\"] = 2\na.x += 4\na.z = 3\nyazdir(a)",
+                &["{\"x\": 5, \"y\": 2, \"z\": 3}"],
+            ),
+            (
+                "m = [[0, 0], [0, 0]]\nm[1][0] = 7\nd = {\"l\": [1]}\nd[\"l\"][0] += 1\nyazdir(m, d.l)",
+                &["[[0, 0], [7, 0]] [2]"],
+            ),
+            (
+                "yapı K {\n l: Liste[Sayı]\n ust = yok\n}\nk = K([1, 2])\nk.ust = [k]\nk.ust[0].l[1] = 9\nyazdir(k.l)",
+                &["[1, 9]"],
+            ),
+            // İndeks bir kez hesaplanır
+            (
+                "yapı S {\n n = 0\n işlev sonraki() {\n  bu.n += 1\n  döndür bu.n - 1\n }\n}\ns = S()\nx = [10, 20]\nx[s.sonraki()] += 1\nyazdir(x, s.n)",
+                &["[11, 20] 1"],
+            ),
+            // İşlev içinde yerel kopya ve parametre değişir, dışarıdaki değişmez
+            (
+                "x = [1]\nişlev f(l) {\n l[0] = 2\n döndür l\n}\nyazdir(f(x), x)",
+                &["[2] [1]"],
+            ),
+            ("işlev f() {\n x = [1]\n x[0] = 2\n döndür x\n}\nyazdir(f())", &["[2]"]),
+            // Öğe tipi değişebilir; sonraki kullanım yanlış alarm vermez
+            ("x = [1, 2]\nx[0] = \"a\"\nyazdir(x[0].buyuk())", &["A"]),
+        ]);
+        for (kaynak, beklenen) in [
+            ("x = [1]\nx[1] = 2", "sınır dışında"),
+            ("x = [1]\nx[0.5] = 2", "tam sayı"),
+            ("x = (1, 2)\nx[0] = 2", "değiştirilemez"),
+            ("x = \"ab\"\nx[0] = \"c\"", "değiştirilemez"),
+            ("x = {\"a\": 1}\nx[\"b\"] += 1", "'b' anahtarı yok"),
+            ("x = {\"a\": 1}\nx[1] = 1", "anahtarı metin"),
+            ("x: Liste[Sayı] = [1]\nx[0] = \"a\"", "Liste[Sayı] tipinde"),
+            (
+                "yapı K {\n l: Liste[Sayı]\n}\nk = K([1])\nk.l[0] = \"a\"",
+                "'K.l' Liste[Sayı] tipinde",
+            ),
+            ("x = [1]\nişlev f() {\n x[0] = 2\n}\nf()", "dışında tanımlı"),
+            (
+                "işlev f() { döndür [1] }\nf()[0] = 2",
+                "Atamanın sol tarafı",
+            ),
+            ("x = [1, 2]\nx[0:1] = [3]", "Dilime atama"),
+        ] {
+            let e = hata_metni(kaynak);
+            assert!(e.contains(beklenen), "{kaynak}: {e}");
+        }
+        // Çalıştırmadan da bulunanlar
+        for kaynak in [
+            "x = (1, 2)\neğer yanlış { x[0] = 2 }",
+            "x: Liste[Sayı] = [1]\neğer yanlış { x[0] = \"a\" }",
+            "x: Liste[Sayı] = [1]\neğer yanlış { x[0] += \"a\" }",
+            "x = [1]\nişlev f() {\n x[0] = 2\n}",
+            "x = 5\neğer yanlış { x(1) }",
+            "eğer yanlış { yazdir(uzunluk + 1) }",
+        ] {
+            assert!(anlamsal_denetle(kaynak, None).is_err(), "{kaynak}");
+        }
+    }
+
+    #[test]
+    fn dilimler() {
+        ciktilar(&[
+            (
+                "a = [1, 2, 3, 4]\nyazdir(a[0:2], a[2:], a[:-1], a[:], a[-2:], a[3:1], a[2:99])",
+                &["[1, 2] [3, 4] [1, 2, 3] [1, 2, 3, 4] [3, 4] [] [3, 4]"],
+            ),
+            (
+                "yazdir(\"çiçek\"[1:3], (1, 2, 3)[1:], [1, 2, 3].ters()[:2])",
+                &["iç (2, 3) [3, 2]"],
+            ),
+            ("n = 1\na = [1, 2, 3]\nyazdir(toplam(a[n : n + 2]))", &["5"]),
+        ]);
+        assert!(hata_metni("yazdir({\"a\": 1}[0:1])").contains("dilimlenemez"));
+        assert!(hata_metni("yazdir([1][0.5:])").contains("tam sayı"));
+        assert!(hata_metni("yazdir([1][0:1:2])").contains("']' bekleniyordu"));
+    }
+
+    #[test]
+    fn liste_aritmetigi() {
+        ciktilar(&[
+            (
+                "yazdir([1, 2] * 2, 10 - [1, 2], [2, 4] / 2, [1, 2] + 1, -[1, 2])",
+                &["[2, 4] [9, 8] [1, 2] [2, 3] [-1, -2]"],
+            ),
+            (
+                "yazdir([1, 2] * [3, 4], [5, 5] - [1, 2], [1] + [2], [[1, 2], [3, 4]] * 2)",
+                &["[3, 8] [4, 3] [1, 2] [[2, 4], [6, 8]]"],
+            ),
+        ]);
+        for (kaynak, beklenen) in [
+            ("yazdir([1, 2] * [1])", "uzunlukları farklı"),
+            ("x = [1, \"a\"]\nyazdir(x * 2)", "sayı listelerinde"),
+            ("yazdir([1] / 0)", "Sıfıra bölme"),
+        ] {
+            let e = hata_metni(kaynak);
+            assert!(e.contains(beklenen), "{kaynak}: {e}");
+        }
+    }
+
+    #[test]
+    fn islev_degerleri() {
+        ciktilar(&[
+            (
+                "işlev kare(x) { döndür x * x }\nişlev uygula(f: İşlev, x) { döndür f(x) }\nyazdir(uygula(kare, 3), uygula(karekok, 9))",
+                &["9 3"],
+            ),
+            (
+                "işlev kare(x) { döndür x * x }\nf = kare\nl = [kare, mutlak]\nyazdir(f(4), l[0](5), l[1](-2), f == kare, kare)",
+                &["16 25 2 doğru <işlev kare>"],
+            ),
+            (
+                "işlev sec() { döndür mutlak }\nyazdir(sec()(-3))\nyapı Y {\n f: İşlev\n}\ny = Y(mutlak)\nyazdir(y.f(-4))",
+                &["3", "4"],
+            ),
+            // Parametre aynı adlı işlevden önce gelir; işlev tutmayan değişken gölgelemez
+            (
+                "işlev f(x) { döndür 1 }\nişlev g(f) { döndür f(-7) }\ntoplam = 3\nyazdir(g(mutlak), toplam([1, 2]))",
+                &["7 3"],
+            ),
+        ]);
+        for (kaynak, beklenen) in [
+            ("yazdir(\"a\" + uzunluk)", "'uzunluk' bir işlev"),
+            ("x = 5\nyazdir(x(1))", "işlev değil"),
+            (
+                "işlev k(a, b) { döndür a }\nf = k\nf(1)",
+                "2 argüman bekliyor",
+            ),
+            ("işlev u(f: İşlev) { döndür 1 }\nu(3)", "İşlev bekliyor"),
+        ] {
+            let e = hata_metni(kaynak);
+            assert!(e.contains(beklenen), "{kaynak}: {e}");
+        }
+        // İşlev tutan parametre "kullanılmıyor" sayılmaz
+        assert!(uyarilar("işlev uygula(f, x) { döndür f(x) }")
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn rastgele_ve_girdi() {
+        let _kilit = crate::rastgele::TEST_KILIDI
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let k = "tohum(7)\nl = []\ntekrarla 50 { l += [rastgele(), rastgele(1, 6), rastgele([\"a\", \"b\"])] }\nyazdir(l)";
+        let a = calistir_yakala(k).unwrap();
+        assert_eq!(a, calistir_yakala(k).unwrap(), "aynı tohum aynı sayılar");
+        ciktilar(&[(
+            "tohum(1)\nz = []\ntekrarla 300 {\n x = rastgele()\n eğer x < 0 veya x >= 1 { yazdir(\"hata\") }\n z += [rastgele(1, 6)]\n}\nyazdir(min(z), maks(z))",
+            &["1 6"],
+        )]);
+        crate::rastgele::tohum_ayarla(None);
+        for (kaynak, beklenen) in [
+            ("rastgele(5)", "rastgele(1, 6)"),
+            ("rastgele(5, 1)", "büyük olamaz"),
+            ("rastgele(0.5, 1)", "tam sayı"),
+            ("rastgele([])", "liste boş"),
+            // Gözlemci cevap vermiyorsa (tarayıcı, Stüdyo) açık hata
+            ("girdi(\"ad: \")", "okunacak girdi yok"),
+        ] {
+            let e = hata_metni(kaynak);
+            assert!(e.contains(beklenen), "{kaynak}: {e}");
+        }
+
+        let mut istemler = Vec::new();
+        let mut cikti = Vec::new();
+        calistir(
+            &mut TurkDil::new(),
+            "x = sayi(girdi(\"yaş: \"))\nyazdir(x + 1)",
+            false,
+            &mut |olay| match olay {
+                BetikOlay::Girdi { istem, cevap } => {
+                    istemler.push(istem.to_string());
+                    *cevap = Some("41".into());
+                }
+                BetikOlay::Yazdir(m) => cikti.push(m.to_string()),
+                _ => {}
+            },
+        )
+        .unwrap();
+        assert_eq!((istemler, cikti), (vec!["yaş: ".into()], vec!["42".into()]));
+    }
+
+    #[test]
+    fn tahmin_sayi_listesi_verir() {
+        ciktilar(&[
+            (
+                "m = Model(Katman.Giris(2), Katman.Yogun(3, aktivasyon=\"softmax\"))\nm.derle(Adam(0.1), kayip=\"mse\")\nt = m.tahmin([[0, 1], [1, 0]])\nyazdir(uzunluk(t), uzunluk(t[0]), yuvarla(toplam(t[1]), 6), t[0][0] > 0)",
+                &["2 3 1 doğru"],
+            ),
+            // Önceki tahmin başka bir komutun sonucuna karışmaz
+            (
+                "model_olustur()\nkatman_ekle(yogun(2, 1, \"sigmoid\"))\nderle(adam(0.1), mse())\nveri_yukle(\"xor\")\ntahmin([[0, 1]])\nk = degerlendir()\nyazdir(k > 0 ve k < 1)\nt = tahmin([[0, 1]])\nyazdir(t[0][0] * 0)",
+                &["doğru", "0"],
+            ),
+        ]);
     }
 
     #[test]
@@ -3508,7 +4432,7 @@ yazdir(d > 0.9, k < 0.1)
             ),
             (
                 "l = [1]\nl.x = 1",
-                "'x' atanamaz: yalnızca yapı alanları değiştirilebilir, liste verildi",
+                "'x' atanamaz: yalnızca yapı alanları ve sözlük öğeleri değiştirilebilir, liste verildi",
             ),
             ("p: Nokta = 1", "'p' Nokta tipinde; Sayı değeri atanamaz"),
             (
@@ -3717,6 +4641,9 @@ yazdir(uzunluk(tahmin(girdiler)) > 0)
             dizin: None,
             yigin: Vec::new(),
             yuklenenler: HashSet::new(),
+            kalan_tur: DENETIM_TUR_SINIRI,
+            denetim_durdu: false,
+            denetim_uretec: rand::SeedableRng::seed_from_u64(0),
         };
         let betikten = Argumanlar {
             konumsal: ifadeler
