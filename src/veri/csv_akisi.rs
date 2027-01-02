@@ -235,6 +235,33 @@ impl CsvVeriAkisi {
         self.egitim_onbellek.clone()
     }
 
+    /// Diskteki CSV'nin bütün satırlarını okuyup her hücrenin sayı, her satırın doğru sütun
+    /// sayısında olduğunu denetler; satırlar bellekte tutulmaz. Eğitim satırları normalde
+    /// ancak `egit` sırasında okunur; `turk denetle` hatayı önceden bildirmek için çağırır.
+    pub(crate) fn satirlari_denetle(&self) -> Result<()> {
+        let sema = &self.sema;
+        if self.egitim_onbellek.is_some() {
+            return Ok(());
+        }
+        let mut file = BufReader::new(
+            File::open(&sema.kaynak)
+                .map_err(|e| TurkError::IOError(format!("'{}' açılamadı: {e}", sema.kaynak)))?,
+        );
+        let mut ham = String::new();
+        if sema.baslik_var {
+            dosyadan_satir_oku(&mut file, &mut ham)?;
+        }
+        let mut satir_no = 0;
+        while dosyadan_satir_oku(&mut file, &mut ham)? > 0 {
+            if ham.trim().is_empty() {
+                continue;
+            }
+            satir_no += 1;
+            satir_ayristir(&ham, satir_no, sema)?;
+        }
+        Ok(())
+    }
+
     pub fn kaynak(&self) -> &str {
         &self.sema.kaynak
     }
@@ -389,19 +416,7 @@ impl CsvEpochOkuyucu {
     }
 
     fn satir_isle(&self, ham: &str, satir_no: usize) -> Result<(Vec<Float>, Float)> {
-        let degerler: Vec<Float> = ham
-            .split(self.sema.ayirici)
-            .enumerate()
-            .map(|(sutun, s)| hucre_ayristir(s, satir_no, sutun, self.sema.ayirici))
-            .collect::<Result<Vec<_>>>()?;
-
-        if degerler.len() != self.sema.n_sutun {
-            return Err(TurkError::DataError(format!(
-                "{satir_no}. veri satırı: sütun sayısı uyumsuz: beklenen {}, gelen {}",
-                self.sema.n_sutun,
-                degerler.len()
-            )));
-        }
+        let degerler = satir_ayristir(ham, satir_no, &self.sema)?;
 
         let hedef = degerler[self.sema.hedef_idx];
         let ozellikler: Vec<Float> = degerler
@@ -699,19 +714,7 @@ fn satirlari_oku(
         dosyadan_satir_oku(&mut file, &mut ham)
             .map_err(|e| TurkError::IOError(format!("Satır okunamadı: {e}")))?;
 
-        let degerler: Vec<Float> = ham
-            .trim()
-            .split(sema.ayirici)
-            .enumerate()
-            .map(|(sutun, s)| hucre_ayristir(s, satir_no, sutun, sema.ayirici))
-            .collect::<Result<Vec<_>>>()?;
-        if degerler.len() != sema.n_sutun {
-            return Err(TurkError::DataError(format!(
-                "{satir_no}. veri satırı: sütun sayısı uyumsuz: beklenen {}, gelen {}",
-                sema.n_sutun,
-                degerler.len()
-            )));
-        }
+        let degerler = satir_ayristir(&ham, satir_no, sema)?;
 
         let hedef = degerler[sema.hedef_idx];
         let ozellikler: Vec<Float> = degerler
@@ -739,7 +742,6 @@ fn satirlari_oku(
     Ok((x, y))
 }
 
-/// Dosyadan tek satır okur (newline hariç).
 /// İlk satırdan sütun ayırıcıyı seçer: virgül (varsayılan), noktalı virgül
 /// ya da sekme. Ondalık virgüllü satırlarda (`1,5;2,5;0`, `1,5\t2,5`) her
 /// sayıda en fazla bir virgül bulunur; bu yüzden virgül sayısı sekme / noktalı
@@ -756,10 +758,29 @@ fn ayirici_bul(satir: &str) -> char {
     }
 }
 
+/// Bir veri satırını sayılara çevirir; sütun sayısı şemaya uymuyorsa hata verir.
+fn satir_ayristir(ham: &str, satir_no: usize, sema: &CsvSemasi) -> Result<Vec<Float>> {
+    let degerler: Vec<Float> = ham
+        .trim_end_matches(['\r', '\n'])
+        .split(sema.ayirici)
+        .enumerate()
+        .map(|(sutun, s)| hucre_ayristir(s, satir_no, sutun, sema.ayirici))
+        .collect::<Result<_>>()?;
+    if degerler.len() != sema.n_sutun {
+        return Err(TurkError::DataError(format!(
+            "{satir_no}. veri satırı: sütun sayısı uyumsuz: beklenen {}, gelen {}",
+            sema.n_sutun,
+            degerler.len()
+        )));
+    }
+    Ok(degerler)
+}
+
 /// Tek bir CSV hücresini sayıya çevirir; sayı olmayan ve sonlu olmayan
 /// (NaN, inf) değerleri satır/sütun bilgisiyle reddeder.
 fn hucre_ayristir(ham: &str, satir_no: usize, sutun: usize, ayirici: char) -> Result<Float> {
-    let temiz = ham.trim().trim_matches('"');
+    // Başlıksız dosyada UTF-8 BOM (Excel) ilk hücreye yapışık gelir
+    let temiz = ham.trim_start_matches('\u{feff}').trim().trim_matches('"');
     // `;` / sekme ayırıcılı dosyalarda ondalık virgül: "1,5" → 1.5
     let normal;
     let temiz = if ayirici != ',' && temiz.contains(',') {
@@ -769,10 +790,18 @@ fn hucre_ayristir(ham: &str, satir_no: usize, sutun: usize, ayirici: char) -> Re
         temiz
     };
     let deger = temiz.parse::<Float>().map_err(|_| {
-        TurkError::DataError(format!(
-            "{satir_no}. veri satırı, {}. sütun: sayısal olmayan hücre '{temiz}'",
-            sutun + 1
-        ))
+        let sutun = sutun + 1;
+        TurkError::DataError(if temiz.is_empty() {
+            format!(
+                "{satir_no}. veri satırı, {sutun}. sütun: boş hücre \
+                 (değeri doldurun ya da satırı silin)"
+            )
+        } else {
+            format!(
+                "{satir_no}. veri satırı, {sutun}. sütun: sayısal olmayan hücre '{temiz}' \
+                 (metinleri, ör. sınıf adlarını, 0, 1, 2 … sayılarına çevirin)"
+            )
+        })
     })?;
     if !deger.is_finite() {
         return Err(TurkError::DataError(format!(
@@ -783,6 +812,7 @@ fn hucre_ayristir(ham: &str, satir_no: usize, sutun: usize, ayirici: char) -> Re
     Ok(deger)
 }
 
+/// Dosyadan tek satır okur (newline hariç).
 fn dosyadan_satir_oku<R: BufRead>(okuyucu: &mut R, buf: &mut String) -> Result<usize> {
     // Tamponlu okuma (önceden bayt bayt okunuyordu: büyük dosyada saniyeler
     // süren sistem çağrısı) ve UTF-8 çözümleme (önceden her bayt ayrı bir

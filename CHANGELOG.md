@@ -17,6 +17,9 @@ Son yayımlanan sürüm [0.5.1]'dir.
 - Linux'ta masaüstü arayüzünün (Kokpit ve `turk_gui`) erişilebilirlik katmanıyla gelen `zbus`
   5.19.2'ye, `zvariant` 5.15.2'ye yükseltildi: RUSTSEC-2026-0724, RUSTSEC-2026-0740 ve
   RUSTSEC-2026-0741 kapandı. `turk` komut satırı ve PyPI paketi bu kitaplıkları içermez.
+- Bağımlılıklar her gün bilinen güvenlik açıklarına karşı taranır (`guvenlik.yml`); önceden yalnız
+  kod gönderilince taranıyordu. Dependabot artık Rust paketlerini de izler.
+- Sürüm sayfasındaki dosyaların SHA-256 özetleri `SHA256SUMS` dosyasında yayımlanır.
 
 ### Added
 
@@ -28,6 +31,13 @@ Son yayımlanan sürüm [0.5.1]'dir.
 
 ### Fixed
 
+- **`dogruluk()` sayı tahmininde yanıltmıyor**: hedef fiyat gibi bir sayı olduğunda kötü bir model
+  bile 1 (%100) alıyordu. Artık `degerlendir()`'i öneren bir hata verir. Menteşe kaybında karar
+  sınırı 0,5 değil 0'dır.
+- **`turk denetle` CSV'nin bütün satırlarını okur**: boş ya da sayı olmayan hücre ve eksik sütun
+  artık eğitimde değil denetimde, satır numarasıyla bildirilir. Başlıksız ve BOM'lu (Excel) CSV
+  eğitimde «sayısal olmayan hücre» hatası vermiyor.
+- **Kokpit (macOS): süreçlerin işlemci kullanımı hep %0 ölçülüyordu**; aday listesi boş kalıyordu.
 - **Kokpit: yük uyarısı daha erken geliyor** — Windows'ta (8 çekirdek, %100 yük) uyarı yük
   başladıktan 37-52 sn sonra geliyordu. Ölçüm izi üç nedeni gösterdi: uyarıdan önceki ayrı süreç taraması
   12-21 sn sürüyordu; her ölçümün süresi 5 sn'lik bekleyişe ekleniyordu; Vekil iş parçacığı dolu

@@ -660,7 +660,16 @@ impl TurkDil {
         Ok((x, etiketleri_donustur(y, donusum)?))
     }
 
-    fn degerlendirme_on_kontrol(&self) -> Result<()> {
+    fn son_katman_cikisi(&self) -> usize {
+        self.model
+            .as_ref()
+            .and_then(|m| m.layers.last())
+            .map_or(0, |k| k.output_size())
+    }
+
+    /// Statik analiz: model ve veri hazır mı? Veri diskteyse değerlendirme kümesinin
+    /// etiketlerini döndürür; veri henüz yoksa `None`.
+    fn degerlendirme_on_kontrol(&self) -> Result<Option<ndarray::Array2<Float>>> {
         let model = self
             .model
             .as_ref()
@@ -675,7 +684,10 @@ impl TurkDil {
                 "Değerlendirme için veri yok. Önce veri_yukle() komutunu kullanın.".into(),
             ));
         }
-        Ok(())
+        if self.aktif_veri.is_none() {
+            return Ok(None);
+        }
+        Ok(Some(self.degerlendirme_kumesi()?.1))
     }
 
     /// `degerlendir()` — kaybı (MSE) sayı olarak döndürür.
@@ -697,15 +709,22 @@ impl TurkDil {
     fn dogruluk_komutu(&mut self, kontrol_modu: bool) -> Result<Value> {
         use crate::metrics::{Accuracy, Metric};
         if kontrol_modu {
-            self.degerlendirme_on_kontrol()?;
+            if let Some(y) = self.degerlendirme_on_kontrol()? {
+                sinif_etiketlerini_dogrula(&y, self.son_katman_cikisi())?;
+            }
             return Ok(Value::Number(0.0));
         }
         let (x, y) = self.degerlendirme_kumesi()?;
+        sinif_etiketlerini_dogrula(&y, self.son_katman_cikisi())?;
         let model = self
             .model
             .as_mut()
             .ok_or_else(|| TurkError::RuntimeError("Önce model oluşturup eğitmelisiniz".into()))?;
-        let tahmin = model.predict(&x.view())?;
+        let mut tahmin = model.predict(&x.view())?;
+        if tahmin.ncols() == 1 && model.loss_name() == "hinge" {
+            // Menteşe kaybında karar sınırı 0'dır; ölçüt 0.5'e bakar
+            tahmin += 0.5 as Float;
+        }
         let oran = Accuracy::new().compute(&y.view(), &tahmin.view());
         Ok(Value::Number(dtype::to_f64(oran)))
     }
@@ -1649,7 +1668,17 @@ impl TurkDil {
                 return Ok(Value::None);
             }
         }
-        self.veri_yukle_icerik(a)
+        self.veri_yukle_icerik(a)?;
+        // Eğitim satırları `egit` sırasında diskten okunur; bozuk bir satır eğitimin
+        // ortasında değil burada bildirilsin
+        if let Some(veri) = self
+            .aktif_veri
+            .as_ref()
+            .and_then(|isim| self.veri_setleri.get(isim))
+        {
+            veri.satirlari_denetle()?;
+        }
+        Ok(Value::None)
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -2482,6 +2511,29 @@ fn etiket_uyumu(
     )))
 }
 
+/// `dogruluk()` yalnız sınıflandırmada anlamlıdır. Çok çıkışlı modelde etiketler zaten sınıf
+/// kimliği olarak doğrulanır; tek sütunlu etiket (tek çıkışlı model) 0/1 ya da −1/1 değilse
+/// 0.5 eşiği her değeri aynı sınıfa koyar ve kötü bir fiyat tahmini bile 1 alırdı.
+fn sinif_etiketlerini_dogrula(y: &ndarray::Array2<Float>, cikti: usize) -> Result<()> {
+    if y.ncols() != 1 || cikti != 1 {
+        return Ok(());
+    }
+    let hepsi = |alt: Float| y.iter().all(|&d| d == alt || d == 1.0);
+    if hepsi(0.0) || hepsi(-1.0) {
+        return Ok(());
+    }
+    let ornek = y
+        .iter()
+        .find(|&&d| d != 0.0 && d != 1.0)
+        .copied()
+        .unwrap_or_default();
+    Err(TurkError::DataError(format!(
+        "dogruluk() yalnız sınıflandırmada kullanılır: tek çıkışlı modelde etiketler 0 ya da 1 \
+         olmalı, {ornek} bulundu. Sayı tahmininde (regresyon) hata için degerlendir() kullanın; \
+         ikiden çok sınıf varsa son katmanı sınıf sayısı kadar çıkışlı yapın."
+    )))
+}
+
 /// Tek sütunlu sınıf kimliklerini `k` sütunlu one-hot matrise çevirir.
 fn etiketleri_donustur(
     y: ndarray::Array2<Float>,
@@ -3265,6 +3317,117 @@ mod tests {
         // seyrek: etiket çıkış sayısını aşarsa panik yerine hata
         assert!(etiketleri_donustur(ndarray::array![[1.0]], EtiketDonusumu::Seyrek(2)).is_ok());
         assert!(etiketleri_donustur(ndarray::array![[5.0]], EtiketDonusumu::Seyrek(2)).is_err());
+    }
+
+    #[test]
+    fn dogruluk_sayisal_hedefi_reddeder() {
+        let y = |v: Vec<Float>| ndarray::Array2::from_shape_vec((v.len(), 1), v).unwrap();
+        assert!(sinif_etiketlerini_dogrula(&y(vec![0.0, 1.0, 1.0]), 1).is_ok());
+        assert!(sinif_etiketlerini_dogrula(&y(vec![-1.0, 1.0]), 1).is_ok());
+        for kotu in [vec![2_300_000.0, 1.0], vec![0.3, 0.7], vec![-1.0, 0.0, 1.0]] {
+            let hata = sinif_etiketlerini_dogrula(&y(kotu), 1)
+                .unwrap_err()
+                .to_string();
+            assert!(hata.contains("degerlendir()"), "{hata}");
+        }
+        // Çok çıkışlı modelde sınıf kimlikleri (seyrek etiket) geçerlidir
+        assert!(sinif_etiketlerini_dogrula(&y(vec![0.0, 2.0]), 3).is_ok());
+    }
+
+    /// Fiyat gibi sayısal hedefte `dogruluk()` 1 döndürüyordu; artık çalıştırmada da
+    /// `turk denetle`de de hata verir.
+    #[test]
+    fn dogruluk_regresyonda_hata_verir() {
+        let dizin = tempfile::tempdir().unwrap();
+        let yol = dizin.path().join("ev.csv");
+        let satirlar: String = (0..20)
+            .map(|i| format!("{i},{}\n", 100_000 + i * 5_000))
+            .collect();
+        std::fs::write(&yol, format!("alan,fiyat\n{satirlar}")).unwrap();
+        for kontrol in [false, true] {
+            let mut dil = TurkDil::new();
+            let mut komut = |k: &str| dil.komut_isle(k, 1, kontrol);
+            komut(&format!(
+                "veri_yukle(\"{}\", bolme=0.2)",
+                yol.to_string_lossy().replace('\\', "/")
+            ))
+            .unwrap();
+            komut("model_olustur()").unwrap();
+            komut("katman_ekle(yogun(1, 1, \"linear\"))").unwrap();
+            komut("derle(adam(0.01), mse)").unwrap();
+            assert!(komut("degerlendir()").is_ok());
+            let hata = komut("dogruluk()").unwrap_err().to_string();
+            assert!(hata.contains("sınıflandırmada"), "{hata}");
+        }
+    }
+
+    /// Menteşe kaybında karar sınırı 0'dır: 0.1 artı sınıftır.
+    #[test]
+    fn dogruluk_mentese_sinirini_sifir_alir() {
+        let mut dil = TurkDil::new();
+        for k in [
+            "veri_yukle(\"kume\")",
+            "model_olustur()",
+            "katman_ekle(yogun(2, 1, \"linear\"))",
+            "derle(sgd(0.01), mentese)",
+        ] {
+            dil.calistir(k).unwrap();
+        }
+        // Çıkış = 0.1·x0: artı kümede (x≈1.5) 0.15, eksi kümede −0.15
+        let katman = &mut dil.model.as_mut().unwrap().layers[0];
+        katman
+            .set_weights(&ndarray::array![[0.1 as Float], [0.0]].view())
+            .unwrap();
+        katman
+            .set_biases(&ndarray::array![[0.0 as Float]].view())
+            .unwrap();
+        match dil.calistir("dogruluk()").unwrap() {
+            Value::Number(d) => assert!(d > 0.95, "{d}"),
+            d => panic!("{d:?}"),
+        }
+    }
+
+    /// `turk denetle` eğitimde duracak CSV'yi önceden bildirir.
+    #[test]
+    fn kontrol_modu_bozuk_csv_satirini_bulur() {
+        let dizin = tempfile::tempdir().unwrap();
+        for (ad, icerik, beklenen) in [
+            (
+                "metin",
+                "a,tur\n1,0\n2,kedi\n",
+                "2. veri satırı, 2. sütun: sayısal olmayan hücre 'kedi'",
+            ),
+            (
+                "bos",
+                "a,b,y\n1,,0\n",
+                "1. veri satırı, 2. sütun: boş hücre",
+            ),
+            (
+                "eksik",
+                "a,b,y\n1,2,0\n\n3,1\n",
+                "2. veri satırı: sütun sayısı uyumsuz",
+            ),
+        ] {
+            let yol = dizin.path().join(format!("{ad}.csv"));
+            std::fs::write(&yol, icerik).unwrap();
+            let komut = format!(
+                "veri_yukle(\"{}\")",
+                yol.to_string_lossy().replace('\\', "/")
+            );
+            let hata = TurkDil::new()
+                .komut_isle(&komut, 1, true)
+                .unwrap_err()
+                .to_string();
+            assert!(hata.contains(beklenen), "{hata}");
+        }
+        // BOM'lu, başlıksız, CRLF'li ve ondalık virgüllü geçerli dosya
+        let yol = dizin.path().join("iyi.csv");
+        std::fs::write(&yol, "\u{feff}1,5;2;0\r\n2;3;1\r\n").unwrap();
+        let komut = format!(
+            "veri_yukle(\"{}\", bolme=0.5)",
+            yol.to_string_lossy().replace('\\', "/")
+        );
+        TurkDil::new().komut_isle(&komut, 1, true).unwrap();
     }
 
     #[test]
