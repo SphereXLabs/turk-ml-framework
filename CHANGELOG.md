@@ -15,8 +15,8 @@ Son yayımlanan sürüm [0.5.1]'dir.
 ### Security
 
 - Linux'ta masaüstü arayüzünün (Kokpit ve `turk_gui`) erişilebilirlik katmanıyla gelen `zbus`
-  5.19.2'ye, `zvariant` 5.15.2'ye yükseltildi: RUSTSEC-2026-0724, RUSTSEC-2026-0740 ve
-  RUSTSEC-2026-0741 kapandı. `turk` komut satırı ve PyPI paketi bu kitaplıkları içermez.
+  5.19.3'e, `zvariant` 5.15.2'ye yükseltildi: RUSTSEC-2026-0724, RUSTSEC-2026-0740,
+  RUSTSEC-2026-0741 ve RUSTSEC-2026-0752 kapandı. `turk` komut satırı ve PyPI paketi bu kitaplıkları içermez.
 - Bağımlılıklar her gün bilinen güvenlik açıklarına karşı taranır (`guvenlik.yml`); önceden yalnız
   kod gönderilince taranıyordu. Dependabot artık Rust paketlerini de izler.
 - Sürüm sayfasındaki dosyaların SHA-256 özetleri `SHA256SUMS` dosyasında yayımlanır.
