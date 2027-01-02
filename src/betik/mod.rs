@@ -1779,6 +1779,11 @@ impl Yorumlayici<'_, '_> {
                 indeksle(&liste, &indeks, satir)?
             }
             Ifade::Dilim(kaynak, bas, son) => {
+                // Hesaplanan kaynak sınırlardan önce çalışır (indeksle aynı sıra)
+                let hesaplanan = match kaynak.as_ref() {
+                    Ifade::Degisken(_) => None,
+                    diger => Some(self.degerlendir(diger, satir)?),
+                };
                 let mut uc = |i: &Option<Box<Ifade>>| -> Result<Option<Deger>> {
                     i.as_ref().map(|i| self.degerlendir(i, satir)).transpose()
                 };
@@ -1789,7 +1794,10 @@ impl Yorumlayici<'_, '_> {
                         return dilimle(d, bas, son, satir);
                     }
                 }
-                let d = self.degerlendir(kaynak, satir)?;
+                let d = match hesaplanan {
+                    Some(d) => d,
+                    None => self.degerlendir(kaynak, satir)?,
+                };
                 dilimle(&d, bas, son, satir)?
             }
             Ifade::DegerCagrisi(islev, argumanlar) => {
@@ -2822,7 +2830,8 @@ fn degistirilemez(d: &Deger, satir: usize) -> TurkError {
 fn yurut<'a>(mut d: &'a Deger, yol: &[Deger], satir: usize) -> Result<&'a Deger> {
     for i in yol {
         d = match (d, i) {
-            (Deger::Liste(l), i) => {
+            // Demetin öğesi değişmez ama içindeki yapının alanına atanabilir
+            (Deger::Liste(l) | Deger::Demet(l), i) => {
                 &l[konum(
                     i.sayi("indeks").map_err(|e| satirla(satir, e))?,
                     l.len(),
@@ -3505,6 +3514,21 @@ mod tests {
                 "yapı K {\n l: Liste[Sayı]\n ust = yok\n}\nk = K([1, 2])\nk.ust = [k]\nk.ust[0].l[1] = 9\nyazdir(k.l)",
                 &["[1, 9]"],
             ),
+            // Demetteki yapı paylaşılır: alanı değişir, demet değişmez
+            (
+                "yapı K {\n x = 1\n}\nk = K()\nt = (k, 2)\nt[0].x = 3\nt[0].x += 1\nyazdir(k.x)",
+                &["4"],
+            ),
+            // Dilimde kaynak sınırlardan önce hesaplanır
+            (
+                "yapı K {\n l = [1]\n işlev ver() {\n  döndür bu.l\n }\n işlev bosalt() {\n  bu.l = [7, 8]\n  döndür 0\n }\n}\nk = K()\nyazdir(k.ver()[k.bosalt():])",
+                &["[1]"],
+            ),
+            // Yapıyla aynı adlı, işlev tutan değişken
+            (
+                "yapı S {\n x\n y\n}\nişlev f(m) {\n S = mutlak\n döndür S(m)\n}\nyazdir(f(-3))",
+                &["3"],
+            ),
             // İndeks bir kez hesaplanır
             (
                 "yapı S {\n n = 0\n işlev sonraki() {\n  bu.n += 1\n  döndür bu.n - 1\n }\n}\ns = S()\nx = [10, 20]\nx[s.sonraki()] += 1\nyazdir(x, s.n)",
@@ -3523,6 +3547,8 @@ mod tests {
             ("x = [1]\nx[1] = 2", "sınır dışında"),
             ("x = [1]\nx[0.5] = 2", "tam sayı"),
             ("x = (1, 2)\nx[0] = 2", "değiştirilemez"),
+            ("x = (1, 2)\nx[0] += 2", "değiştirilemez"),
+            ("x = ([1], 2)\nx[0][0] = 2", "değiştirilemez"),
             ("x = \"ab\"\nx[0] = \"c\"", "değiştirilemez"),
             ("x = {\"a\": 1}\nx[\"b\"] += 1", "'b' anahtarı yok"),
             ("x = {\"a\": 1}\nx[1] = 1", "anahtarı metin"),

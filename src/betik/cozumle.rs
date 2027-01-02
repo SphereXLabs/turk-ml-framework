@@ -717,12 +717,9 @@ impl Denetci {
         yerel: Option<&HashSet<String>>,
     ) {
         let katli = katla(ad);
-        // İşlev tutan bir değişken olabilir: argüman sayısı çalışırken denetlenir
-        if self.tanimli(ad, yerel)
-            && !self.yapilar.contains_key(&katli)
-            && katli != "model"
-            && !nesne::OPTIMIZERLER.contains(&katli.as_str())
-        {
+        // İşlev tutan bir değişken olabilir: argüman sayısı çalışırken denetlenir. Aynı adlı
+        // yapı ya da kurucudan da önce gelir
+        if self.tanimli(ad, yerel) {
             self.ifadeler(argumanlar, satir, yerel);
             self.ifadeler(adlandirilmis.iter().map(|(_, i)| i), satir, yerel);
             return;
