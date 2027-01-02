@@ -53,6 +53,8 @@ pub mod rnn;
 
 // Öz-dikkat (self-attention) katmanı
 pub mod dikkat;
+// Katman normalizasyonu ve Transformer bloğu
+pub mod transformer;
 
 // Türkçe metin işleme ve alt-sözcük (BPE) tokenizer
 pub mod metin;

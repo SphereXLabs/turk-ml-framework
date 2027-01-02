@@ -810,8 +810,10 @@ tahmininde, sayı ölçütü sınıflandırmada hata verir.
 | `lstm` | `giris`, `gizli`, `sekans` [, `dizi_dondur`] | `lstm(giris=16, gizli=32, sekans=20)` |
 | `gru` | `giris`, `gizli`, `sekans` [, `dizi_dondur`] | `gru(giris=16, gizli=32, sekans=20, dizi_dondur=evet)` |
 | `dikkat` (`oz_dikkat`, `attention`) | `giris`, `sekans` [, `boyut`, `baslik`, `maske`, `dizi_dondur`, `konum`] | `dikkat(giris=16, sekans=20, boyut=16, baslik=4, maske=evet)` |
+| `transformer` (`transformer_blok`) | `boyut`, `sekans` [, `baslik`, `gizli`, `maske`, `konum`, `dizi_dondur`, `havuz`] | `transformer(boyut=32, sekans=16, baslik=4, maske=evet)` |
+| `katman_norm` (`layer_norm`) | `boyut` [, `sekans`] | `katman_norm(32)` |
 
-Dizi katmanları (`gommeli`, `evrisim1d`, `rnn`, `lstm`, `gru`, `dikkat`) girdiyi
+Dizi katmanları (`gommeli`, `evrisim1d`, `rnn`, `lstm`, `gru`, `dikkat`, `transformer`) girdiyi
 `(örnek, sekans × özellik)` biçiminde düz bir satır olarak alır: `t` adımının
 özellikleri `t·özellik … (t+1)·özellik` sütunlarındadır. `gommeli(kelime, boyut, sekans)`
 çıktısı doğrudan `lstm(giris=boyut, sekans=sekans, …)` girdisidir.
@@ -831,6 +833,20 @@ Dizi katmanları (`gommeli`, `evrisim1d`, `rnn`, `lstm`, `gru`, `dikkat`) girdiy
     (üstteki maskeli `dikkat` de onları tanır). Sıfır vektörü `gommeli(..., dolgu=evet)`
     üretir: `<dolgu>` belirteci (kimlik 0) sıfır vektör olur ve öğrenilmez.
   - Örnek: `examples/transformer_siniflandirici.turk` (iki katman, 4 başlık, maskeli).
+- `transformer`: tam kodlayıcı bloğu. Katman normu → çok başlıklı dikkat → artık bağlantı, sonra
+  katman normu → iki katlı ileri besleme → artık bağlantı (norm önce gelir). Girdi ve çıktı
+  genişliği aynıdır (`boyut`), bu yüzden bloklar üst üste konur: sonuncusu dışında hepsine
+  `dizi_dondur=evet`, ilki dışında hepsine `konum=hayir` verin. Son bloktan sonra bir
+  `katman_norm(boyut)` önerilir.
+  - `gizli`: ileri beslemenin genişliği, varsayılan `4 × boyut`. `baslik`, `maske` ve `konum`
+    `dikkat`teki gibidir.
+  - `havuz`: `dizi_dondur=hayır` iken adımların nasıl tek satıra indiği. `"ortalama"` (varsayılan)
+    sınıflandırmaya, `"son"` metin üretmeye uygundur.
+  - `cihaz=gpu` ile yalnız büyük matris çarpımları GPU'da yapılır; eğitimin tamamını GPU'da
+    tutan yol henüz `dikkat`, `transformer` ve tekrarlayan katmanları kapsamaz.
+  - Örnek: `examples/metin_transformer.turk` (iki blokla yer adı üretir).
+- `katman_norm`: her adımı kendi özelliklerinin ortalaması ve sapmasıyla ölçekler, sonra öğrenilen
+  kazanç ve kaydırmayı uygular. Batch boyutundan etkilenmez; eğitimde ve tahminde aynı çalışır.
 
 ## Türkçe metin ve dizi modelleri
 
@@ -897,6 +913,7 @@ yeni birim yazılınca durur.
 | 1. tırnaklı değer / `baslangic` | Tamamlanacak metin; verilmezse baştan yazar | boş |
 | `uzunluk` | En fazla kaç yeni birim | `40` |
 | `sicaklik` | `0`: hep en olası birim; `1`: modelin verdiği olasılıklar; büyüdükçe seçimler çeşitlenir | `0.8` |
+| `canli` | `evet`: metin üretildikçe ekrana yazılır (komut satırı ve REPL); dönen değer aynıdır | `hayır` |
 
 ```turk
 tohum(42)
@@ -977,4 +994,4 @@ yapılarla yazılmıştır ve yol haritasının hedefidir.
 | Yapı | Örnek | Hedef |
 |------|-------|-------|
 | Blok model tanımı | `Model Ad { Katman(...) }` | Faz 2 sonrası |
-| Öğrenilen konum gömmeleri, tam Transformer bloğu (katman normu, ileri besleme) | `TransformerEncoder(...)` | Sonraki sürüm |
+| Öğrenilen konum gömmeleri | `PositionEmbedding(...)` | Sonraki sürüm |

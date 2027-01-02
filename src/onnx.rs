@@ -836,6 +836,15 @@ mod tests {
         );
         gidis_donus(
             &[
+                "gommeli(kelime=20, boyut=4, sekans=5)",
+                "transformer(boyut=4, sekans=5, baslik=2)",
+                "katman_norm(4)",
+                "yogun(4, 2, \"softmax\")",
+            ],
+            kimlikler(4, 5, 20),
+        );
+        gidis_donus(
+            &[
                 "gommeli(kelime=20, boyut=4, sekans=6)",
                 "evrisim1d(giris=4, cikis=3, cekirdek=3, uzunluk=6)",
                 "yogun(12, 1, \"sigmoid\")",

@@ -1,0 +1,32 @@
+# Yer adı üreten küçük bir Transformer
+#
+# docs/egitim/05_metin_uretme.md dersindeki LSTM'in dikkat kullanan hâli: iki
+# transformer bloğu üst üste. Her blok çok başlıklı dikkat, ileri besleme, artık
+# bağlantılar ve katman normu içerir. Son blok yalnız son adımı verir (havuz="son"),
+# çünkü sıradaki birim oradan tahmin edilir.
+# Ayrıntı: docs/dil_referansi.md (transformer), examples/veri/README.md (veri)
+#
+# Çalıştır: turk run examples/metin_transformer.turk
+
+tohum(42)
+uzunluk = 16
+sozluk = 60
+
+dil_verisi_yukle("examples/veri/ilceler.txt", sozluk=sozluk, uzunluk=uzunluk, bolme=0.1)
+
+model_olustur()
+katman_ekle(gommeli(kelime=sozluk, boyut=32, sekans=uzunluk, dolgu=evet))
+katman_ekle(transformer(boyut=32, sekans=uzunluk, baslik=4, gizli=64, maske=evet, dizi_dondur=evet))
+katman_ekle(transformer(boyut=32, sekans=uzunluk, baslik=4, gizli=64, maske=evet, konum=hayir, havuz="son"))
+katman_ekle(katman_norm(32))
+katman_ekle(yogun(32, sozluk, "softmax"))
+derle(adam(0.003), seyrek_capraz_entropi)
+
+egit(25, 64)
+yazdir("Doğrulama doğruluğu:", dogruluk())
+
+# canli=evet: harfler üretildikçe ekrana yazılır
+her i için aralik(1, 6) {
+    metin_uret(sicaklik=0.8, canli=evet)
+}
+metin_uret("kara", sicaklik=0.5, canli=evet)

@@ -21,6 +21,7 @@ use crate::error::{Result, TurkError};
 use crate::initializers::{GlorotUniform, Zeros};
 use crate::layer::{BatchNormalization, Dense, Dropout, Embedding, Layer};
 use crate::rnn::{HucreTuru, Tekrarlayan};
+use crate::transformer::{BlokCikisi, KatmanNorm, TransformerBlok};
 
 // ─── Katman Trait (Türkçe API) ─────────────────────────────────────────────
 
@@ -255,6 +256,18 @@ impl KatmanKayit {
                     uret_dikkat,
                     "SelfAttention",
                     yukle_dikkat,
+                )
+                .kaydet(
+                    "transformer transformer_blok",
+                    uret_transformer,
+                    "TransformerBlock",
+                    yukle_transformer,
+                )
+                .kaydet(
+                    "katman_norm layer_norm",
+                    uret_katman_norm,
+                    "LayerNorm",
+                    yukle_katman_norm,
                 )
                 .kaydet("prelu", uret_prelu, "PReLU", yukle_prelu);
             k
@@ -891,6 +904,138 @@ fn yukle_dikkat(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
         layer.set_biases(&b.view())?;
     }
     Ok(Box::new(layer))
+}
+
+// ─── Transformer bloğu ve katman normalizasyonu ─────────────────────────────
+
+/// `transformer(boyut=32, sekans=16 [, baslik=4, gizli=128, maske=evet, konum=hayir,
+/// dizi_dondur=evet, havuz="son"])`
+fn uret_transformer(a: &Argumanlar) -> Result<Box<dyn Layer>> {
+    a.denetle(
+        "transformer",
+        &[
+            "boyut",
+            "giris",
+            "sekans",
+            "uzunluk",
+            "baslik",
+            "gizli",
+            "maske",
+            "konum",
+            "dizi_dondur",
+            "havuz",
+        ],
+        2,
+    )?;
+    let (named, pos) = named_or_pos_usize(a)?;
+    let strs = named_str_map(a);
+    let gerekli = |adlar: [&str; 2], i: usize| {
+        adlar
+            .iter()
+            .find_map(|ad| named.get(*ad))
+            .or(pos.get(i))
+            .copied()
+            .ok_or_else(|| {
+                TurkError::SyntaxError(format!(
+                    "transformer: {}=... gerekli (ör. transformer(boyut=32, sekans=16, baslik=4))",
+                    adlar[0]
+                ))
+            })
+    };
+    let boyut = gerekli(["boyut", "giris"], 0)?;
+    let sekans = gerekli(["sekans", "uzunluk"], 1)?;
+    let tamsayi = |ad: &str, varsayilan: usize| match (named.get(ad), strs.get(ad)) {
+        (Some(&n), _) => Ok(n),
+        (None, None) => Ok(varsayilan),
+        (None, Some(d)) => Err(TurkError::SyntaxError(format!(
+            "transformer: {ad} pozitif tam sayı olmalı, gelen: '{d}'"
+        ))),
+    };
+    let baslik = tamsayi("baslik", 1)?;
+    let gizli = tamsayi("gizli", boyut.saturating_mul(4))?;
+    let dizi = evet_hayir("transformer", "dizi_dondur", strs.get("dizi_dondur"))?;
+    let cikis = match (dizi, strs.get("havuz").map(String::as_str)) {
+        (true, None) => BlokCikisi::Dizi,
+        (true, Some(_)) => {
+            return Err(TurkError::SyntaxError(
+                "transformer: havuz ile dizi_dondur=evet birlikte kullanılamaz".into(),
+            ))
+        }
+        (false, None | Some("ortalama")) => BlokCikisi::Ortalama,
+        (false, Some("son")) => BlokCikisi::Son,
+        (false, Some(diger)) => {
+            return Err(TurkError::SyntaxError(format!(
+                "transformer: havuz \"ortalama\" ya da \"son\" olmalı, '{diger}' geldi"
+            )))
+        }
+    };
+    let mut blok = TransformerBlok::new(boyut, sekans, baslik, gizli, cikis)?
+        .maske_ile(evet_hayir("transformer", "maske", strs.get("maske"))?);
+    if strs.contains_key("konum") {
+        blok.konum = evet_hayir("transformer", "konum", strs.get("konum"))?;
+    }
+    Ok(Box::new(blok))
+}
+
+fn yukle_transformer(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
+    let n = |ad: &str| veri.ek(ad) as usize;
+    let cikis = match n("cikis") {
+        1 => BlokCikisi::Son,
+        2 => BlokCikisi::Dizi,
+        _ => BlokCikisi::Ortalama,
+    };
+    // Bozuk bir dosya, ağırlık sayısıyla uyuşmayan dev bir bellek istemesin
+    if n("boyut").saturating_mul(n("gizli").max(n("boyut"))) > veri.agirliklar.len() {
+        return Err(TurkError::deserialization_error(
+            "transformer: boyutlar dosyadaki ağırlık sayısıyla uyuşmuyor",
+        ));
+    }
+    let mut blok = TransformerBlok::new(n("boyut"), n("sekans"), n("baslik"), n("gizli"), cikis)?
+        .maske_ile(veri.ek("maske") > 0.5);
+    blok.konum = veri.ek("konum") > 0.5;
+    parametreleri_yukle(&mut blok, veri)?;
+    Ok(Box::new(blok))
+}
+
+/// `katman_norm(boyut [, sekans])`
+fn uret_katman_norm(a: &Argumanlar) -> Result<Box<dyn Layer>> {
+    a.denetle("katman_norm", &["boyut", "giris", "sekans", "uzunluk"], 2)?;
+    let (named, pos) = named_or_pos_usize(a)?;
+    let al = |adlar: [&str; 2], i: usize| {
+        adlar
+            .iter()
+            .find_map(|ad| named.get(*ad))
+            .or(pos.get(i))
+            .copied()
+    };
+    let boyut = al(["boyut", "giris"], 0).ok_or_else(|| {
+        TurkError::SyntaxError("katman_norm: boyut gerekli (ör. katman_norm(32))".into())
+    })?;
+    let sekans = al(["sekans", "uzunluk"], 1).unwrap_or(1);
+    Ok(Box::new(KatmanNorm::new(boyut, sekans)?))
+}
+
+fn yukle_katman_norm(veri: &KatmanYukleVerisi) -> Result<Box<dyn Layer>> {
+    if veri.ek("boyut") as usize != veri.agirliklar.len() {
+        return Err(TurkError::deserialization_error(
+            "katman_norm: boyut dosyadaki ağırlık sayısıyla uyuşmuyor",
+        ));
+    }
+    let mut k = KatmanNorm::new(veri.ek("boyut") as usize, veri.ek("sekans") as usize)?;
+    parametreleri_yukle(&mut k, veri)?;
+    Ok(Box::new(k))
+}
+
+/// Dosyadaki ağırlık ve bias'ları katmanın kendi boyutlarıyla yerleştirir.
+fn parametreleri_yukle(katman: &mut dyn Layer, veri: &KatmanYukleVerisi) -> Result<()> {
+    let sekillendir = |boyut, v: &[Float]| {
+        ndarray::Array2::from_shape_vec(boyut, v.to_vec())
+            .map_err(|e| TurkError::DeserializationError(format!("Katman ağırlıkları: {e}")))
+    };
+    let w = sekillendir(katman.get_weights()?.dim(), &veri.agirliklar)?;
+    let b = sekillendir(katman.get_biases()?.dim(), &veri.biaslar)?;
+    katman.set_weights(&w.view())?;
+    katman.set_biases(&b.view())
 }
 
 // ─── Conv1D / evrisim1d ─────────────────────────────────────────────────────

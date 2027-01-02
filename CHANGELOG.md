@@ -50,6 +50,11 @@ Son yayımlanan sürüm [0.5.1]'dir.
     `r2_skoru`, `mutlak_hata`; hem komut hem model yöntemi.
   - `m = yukle("model.json")` modeli değer olarak verir.
   - Örnekler: `examples/ev_fiyati.turk`, `examples/meyve_siniflari.turk`.
+- **Transformer bloğu**: `transformer(boyut=32, sekans=16, baslik=4, maske=evet)` ve `katman_norm(32)`.
+  Bloklar üst üste konur; `havuz="son"` metin üretmek içindir. Kaydedilir, ONNX'e aktarılır.
+  Örnek: `examples/metin_transformer.turk`.
+- **Canlı metin**: `metin_uret(..., canli=evet)` metni üretildikçe ekrana yazar. Rust'ta
+  `TurkDil::metin_akisi_ayarla`.
 - **Metin üreten model**: `dil_verisi_yukle("dosya.txt")` düz metinden sözlük ve "önceki birimler →
   sonraki birim" örnekleri kurar, `metin_uret("başlangıç", uzunluk=…, sicaklik=…)` eğitilen modele
   metni tamamlatır. Var olan katmanlar yeter; `turk check` son katmanın sözlükle uyumunu denetler.

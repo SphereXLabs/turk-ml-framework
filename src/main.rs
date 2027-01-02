@@ -398,6 +398,18 @@ fn deger_yazdir(deger: &Value) {
     }
 }
 
+/// `metin_uret(..., canli=evet)` parçası: satır girintiyle başlar, hemen görünür.
+fn canli_yaz(parca: &str) {
+    use std::io::Write;
+    static SATIR_ACIK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let satir_sonu = parca == "\n";
+    if !SATIR_ACIK.swap(!satir_sonu, std::sync::atomic::Ordering::Relaxed) && !satir_sonu {
+        print!("  ");
+    }
+    print!("{parca}");
+    let _ = std::io::stdout().flush();
+}
+
 fn dosyayi_calistir(dosya_yolu: &str) -> Result<()> {
     let yol = Path::new(dosya_yolu);
 
@@ -416,6 +428,7 @@ fn dosyayi_calistir(dosya_yolu: &str) -> Result<()> {
     println!("  \x1b[90m{}\x1b[0m", "─".repeat(54));
 
     let mut dil = TurkDil::new();
+    dil.metin_akisi_ayarla(canli_yaz);
     let sonuc = betik::dosya_calistir(&mut dil, yol, &icerik, false, &mut |olay| match olay {
         BetikOlay::KomutBasliyor { satir, kaynak } => info!("[{satir:>3}] {kaynak}"),
         BetikOlay::KomutSonucu { deger, .. } => deger_yazdir(deger),
@@ -849,6 +862,7 @@ fn zoo_model_calistir(id: &str) -> Result<()> {
     println!("  \x1b[90m{}\x1b[0m", "─".repeat(54));
 
     let mut dil = TurkDil::new();
+    dil.metin_akisi_ayarla(canli_yaz);
     dil.calistir(&format!("model_calistir(\"{id}\")"))?;
 
     println!("  \x1b[90m{}\x1b[0m", "─".repeat(54));
@@ -859,6 +873,7 @@ fn zoo_model_calistir(id: &str) -> Result<()> {
 // ─── REPL (Etkileşimli Mod) ────────────────────────────────────────────────
 fn etkisesimli_mod() -> Result<()> {
     let mut dil = TurkDil::new();
+    dil.metin_akisi_ayarla(canli_yaz);
     let mut oturum = betik::Oturum::default();
     let mut bekleyen = String::new();
     let stdin = io::stdin();
