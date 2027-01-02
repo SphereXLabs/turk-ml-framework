@@ -366,10 +366,7 @@ fn cargo_json_hatalari(cikti: &str) -> Vec<(String, u32, String)> {
             .next()
             .unwrap_or("bilinmeyen hata")
             .to_string();
-        let (dosya, satir_no) = msg
-            .get("spans")
-            .and_then(|s| s.as_array())
-            .and_then(|arr| arr.first())
+        let (dosya, satir_no) = super::derleyici::hata_araligi(msg)
             .map(|span| {
                 (
                     span.get("file_name")

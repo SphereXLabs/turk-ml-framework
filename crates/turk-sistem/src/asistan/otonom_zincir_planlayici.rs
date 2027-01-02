@@ -1,8 +1,10 @@
 //! ALPER v0.3 — çok adımlı otonom araç zincirleme (Chain of Thought).
 
 use crate::otomasyon::araclar::{self, AracKomut};
+use crate::otomasyon::degisiklik::DegisiklikPlani;
 use crate::otomasyon::guvenlik::{self, Onay};
 use crate::otomasyon::kod_ustasi;
+use crate::otomasyon::refaktor::refaktor_planla;
 use crate::otomasyon::vekil::{secili_surecleri_sonlandir, SurecKimligi};
 use turk::error::{Result, TurkError};
 
@@ -27,6 +29,8 @@ pub struct ZincirSonuc {
     pub adim_loglari: Vec<String>,
     pub ham_ciktilar: Vec<String>,
     pub ozet: String,
+    /// Bir adımın önerdiği, henüz uygulanmamış değişiklik; ayrıca onaylanır.
+    pub oneri: Option<DegisiklikPlani>,
 }
 
 /// Çok adımlı komut mu?
@@ -273,6 +277,18 @@ pub(crate) fn vekil_adaylarini_al(
     }
 }
 
+/// Refaktör adımlarını farkı belli değişiklik planına çevirir. Onay isteğinden önce çağrılır;
+/// dosyaya yazmaz.
+pub(crate) fn refaktorleri_planla(plan: &mut [ZincirAdimi]) -> Result<()> {
+    for adim in plan {
+        if let Some(AracKomut::ProjeRefaktor { yol, istek }) = &adim.arac {
+            let p = refaktor_planla(yol, istek).map_err(TurkError::RuntimeError)?;
+            adim.arac = Some(AracKomut::DegisiklikUygula(Box::new(p)));
+        }
+    }
+    Ok(())
+}
+
 /// Planı sırayla yürüt — her adım başarılı olunca sonrakine geç.
 ///
 /// Dosya yazan, komut çalıştıran ya da süreç sonlandıran adımlar yalnızca `onay` ile
@@ -281,6 +297,7 @@ pub fn zincir_yurut(plan: &[ZincirAdimi], onay: Option<&Onay>) -> Result<ZincirS
     let toplam = plan.len();
     let mut adim_loglari = Vec::new();
     let mut ham_ciktilar = Vec::new();
+    let mut oneri = None;
 
     adim_loglari.push(format!(
         "[Plan: {}]",
@@ -318,7 +335,9 @@ pub fn zincir_yurut(plan: &[ZincirAdimi], onay: Option<&Onay>) -> Result<ZincirS
             let yol = adim.yol.as_deref().unwrap_or(".");
             kod_ustasi::dosya_oku(yol).unwrap_or_else(|e| format!("Okuma hatası: {e}"))
         } else if let Some(ref arac) = adim.arac {
-            araclar::arac_calistir(arac, onay)?
+            let (metin, yeni_oneri) = araclar::arac_calistir_onerili(arac, onay)?;
+            oneri = yeni_oneri.or(oneri);
+            metin
         } else {
             "Atlandı.".into()
         };
@@ -350,6 +369,7 @@ pub fn zincir_yurut(plan: &[ZincirAdimi], onay: Option<&Onay>) -> Result<ZincirS
                 adim_loglari,
                 ham_ciktilar,
                 ozet: format!("Zincir adım {no}/{toplam} başarısız oldu. Logları incele.{kalan}"),
+                oneri,
             });
         }
 
@@ -361,6 +381,7 @@ pub fn zincir_yurut(plan: &[ZincirAdimi], onay: Option<&Onay>) -> Result<ZincirS
         adim_loglari,
         ham_ciktilar,
         ozet: "✓ Çoklu operasyon zinciri başarıyla kararlı sonuca ulaştırıldı, hazır!".into(),
+        oneri,
     })
 }
 

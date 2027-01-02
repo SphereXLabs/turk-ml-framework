@@ -1,0 +1,24 @@
+# Yeni açıklanan güvenlik açıkları için günlük tarama. ci.yml yalnız kod gönderilince ve PR'da
+# tarar; depoya dokunulmayan günlerde yayımlanan bir kayıt orada görünmez. Açık bulunursa iş
+# kırmızıya döner ve GitHub depo sahibine e-posta gönderir.
+name: Güvenlik taraması
+
+on:
+  schedule:
+    - cron: '43 4 * * *' # 07.43 (Türkiye)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Bağımlılık güvenliği (cargo audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        with:
+          tool: cargo-audit
+      - run: cargo audit

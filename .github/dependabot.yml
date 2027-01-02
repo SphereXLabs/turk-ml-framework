@@ -9,3 +9,17 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+  # Rust paketleri: küçük ve yama sürümleri tek PR'da gelir. Ana sürüm geçişleri
+  # (ör. ndarray + rand birlikte) elle yapılır.
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      rust:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]

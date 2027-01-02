@@ -97,6 +97,12 @@ impl TurkSistem {
         Some(yanit)
     }
 
+    /// Önceki oturumda yarım kalmış bir dosya değişikliği varsa geri alınmasını onaya sunar.
+    /// İstemci açılışta bir kez çağırır, dönen metni gösterir ve `bekleyen_onay`a bakar.
+    pub fn yarim_kalani_sor(&mut self) -> Option<String> {
+        self.asistan.yarim_kalani_sor()
+    }
+
     /// Semantik havuz son hatırlanan bağlamlar (HUD)
     pub fn semantik_son_hatirlanan(&self) -> Vec<String> {
         self.hafiza.havuz().son_hatirlananlar().to_vec()

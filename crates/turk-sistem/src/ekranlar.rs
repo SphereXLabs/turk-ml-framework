@@ -2136,6 +2136,10 @@ pub(super) fn kayip_grafigi(
 /// Tam metin kutusunun en fazla yüksekliği; daha uzun metin kutu içinde kaydırılır.
 const TAM_METIN_YUKSEKLIK: f32 = 170.0;
 
+/// Pencereye sığan bir satır parçası ve ait olduğu fark satırının işareti (`+`, `-`; fark
+/// olmayan metinde boşluk).
+type BolunmusSatir = (char, String);
+
 /// Onay penceresinin içeriği ve tam metinlerin pencere genişliğine göre bölünmüş satırları.
 /// Satırlar yalnız genişlik değişince yeniden bölünür; megabaytlık içerik her karede
 /// baştan işlenmez.
@@ -2145,7 +2149,7 @@ pub(crate) struct OnayGorunumu {
     kimlik: Option<OnayKimligi>,
     pub(crate) pencere: OnayPenceresi,
     /// (sütun sayısı, adım başına bölünmüş satırlar)
-    bolunmus: Option<(usize, Vec<Vec<String>>)>,
+    bolunmus: Option<(usize, Vec<Vec<BolunmusSatir>>)>,
 }
 
 impl OnayGorunumu {
@@ -2162,17 +2166,32 @@ impl OnayGorunumu {
         self.kimlik
     }
 
-    fn satirlar(&mut self, sutun: usize) -> &[Vec<String>] {
+    fn satirlar(&mut self, sutun: usize) -> &[Vec<BolunmusSatir>] {
         if self.bolunmus.as_ref().map(|(s, _)| *s) != Some(sutun) {
             let v = self
                 .pencere
                 .adimlar
                 .iter()
                 .map(|a| {
-                    a.tam_metin
-                        .as_ref()
-                        .map(|t| onay_penceresi::satirlara_bol(&t.metin, sutun))
-                        .unwrap_or_default()
+                    let Some(t) = &a.tam_metin else {
+                        return Vec::new();
+                    };
+                    if !a.fark {
+                        return onay_penceresi::satirlara_bol(&t.metin, sutun)
+                            .into_iter()
+                            .map(|s| (' ', s))
+                            .collect();
+                    }
+                    // Farkta uzun satırın bütün parçaları satırın işaretini taşır.
+                    t.metin
+                        .lines()
+                        .flat_map(|s| {
+                            let isaret = s.chars().next().unwrap_or(' ');
+                            onay_penceresi::satirlara_bol(s, sutun)
+                                .into_iter()
+                                .map(move |p| (isaret, p))
+                        })
+                        .collect()
                 })
                 .collect();
             self.bolunmus = Some((sutun, v));
@@ -2235,8 +2254,16 @@ fn onay_adimlarini_ciz(ui: &mut egui::Ui, r: &Renkler, g: &mut OnayGorunumu) {
                     .max_height(TAM_METIN_YUKSEKLIK)
                     .auto_shrink([false, true])
                     .show_rows(ui, satir_yuk, bolum.len(), |ui, aralik| {
-                        for s in &bolum[aralik] {
-                            ui.add(egui::Label::new(isaretli_satir(s, &yazi_tipi, r)).extend());
+                        for (isaret, s) in &bolum[aralik] {
+                            let renk = match isaret {
+                                '+' => r.basari,
+                                '-' => r.hata,
+                                '@' | '─' => r.metin_ikincil,
+                                _ => r.metin,
+                            };
+                            ui.add(
+                                egui::Label::new(isaretli_satir(s, &yazi_tipi, renk, r)).extend(),
+                            );
                         }
                     });
             });
@@ -2245,8 +2272,13 @@ fn onay_adimlarini_ciz(ui: &mut egui::Ui, r: &Renkler, g: &mut OnayGorunumu) {
 
 /// Tam metin satırı: gizli karakter işaretleri (‹U+202E›) uyarı renginde ve zeminle, gerçek
 /// metinden ayırt edilsin diye.
-fn isaretli_satir(s: &str, yazi_tipi: &egui::FontId, r: &Renkler) -> egui::text::LayoutJob {
-    let duz = egui::TextFormat::simple(yazi_tipi.clone(), r.metin);
+fn isaretli_satir(
+    s: &str,
+    yazi_tipi: &egui::FontId,
+    renk: Color32,
+    r: &Renkler,
+) -> egui::text::LayoutJob {
+    let duz = egui::TextFormat::simple(yazi_tipi.clone(), renk);
     let isaret = egui::TextFormat {
         color: r.uyari,
         background: karistir(r.zemin, r.uyari, 0.18),
@@ -2263,7 +2295,7 @@ fn isaretli_satir(s: &str, yazi_tipi: &egui::FontId, r: &Renkler) -> egui::text:
     is
 }
 
-/// Yalnız hata ayıklama derlemesi: `TURK_ONAY_ONIZLEME=zincir|uzun` ile uygulama onay
+/// Yalnız hata ayıklama derlemesi: `TURK_ONAY_ONIZLEME=zincir|uzun|fark` ile uygulama onay
 /// penceresi örnek içerikle açık başlar (arayüzü elle ve farklı işletim sistemlerinde görsel
 /// denemek için). Örnek işlem asistana verilmez; «Onayla» hiçbir şey çalıştırmaz.
 pub(crate) fn onay_onizlemesi() -> Option<OnayGorunumu> {

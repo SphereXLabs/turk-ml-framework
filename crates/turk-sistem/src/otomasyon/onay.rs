@@ -216,6 +216,7 @@ impl OnayIstegi {
                                 .join("\n"),
                         )
                     }),
+                    fark: false,
                 }],
                 zincir: false,
                 kok_notu: None,
@@ -224,6 +225,7 @@ impl OnayIstegi {
                 adimlar: vec![OnayAdimi {
                     ozet: OTONOM_YETKI_METNI.into(),
                     tam_metin: None,
+                    fark: false,
                 }],
                 zincir: false,
                 kok_notu: None,

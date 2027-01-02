@@ -11,6 +11,10 @@ Kurmadan denemek için: [WASM Playground](https://spherexlabs.github.io/turk-ml-
 | [Hazır ikililer](https://github.com/SphereXLabs/turk-ml-framework/releases/latest) | Windows ve Linux (x64) |
 | Kaynaktan derleme | GPU özellikleri, masaüstü Kokpit ve geliştirme için. Aşağıda anlatılıyor |
 
+Hazır ikiliyi indirdiyseniz 0.5.2'den başlayarak sürüm sayfasındaki `SHA256SUMS` dosyasıyla
+bozulmadığını denetleyebilirsiniz: Linux'ta `sha256sum -c --ignore-missing SHA256SUMS`, Windows'ta
+`Get-FileHash turk-windows-amd64.exe` çıktısını dosyadaki satırla karşılaştırın.
+
 ## Kaynaktan derleme gereksinimleri
 
 - **Git**

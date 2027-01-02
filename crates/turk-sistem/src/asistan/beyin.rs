@@ -3,8 +3,10 @@
 use super::onay_penceresi::{gorunur_metin, OnayAdimi, OnayPenceresi, TamMetin};
 use super::otonom_zincir_planlayici::{self, ZincirAdimi, ZincirSonuc};
 use crate::otomasyon::araclar::{self, AracCagrisiJson, AracKomut};
+use crate::otomasyon::degisiklik::{self, DegisiklikPlani, PlanTuru};
 use crate::otomasyon::guvenlik::{self, KayitKaynagi};
 use crate::otomasyon::onay::{OnayIstegi, OnayKaynagi, OnayKimligi, Yurutme};
+use crate::otomasyon::refaktor::refaktor_planla;
 use crate::otomasyon::vekil;
 use serde::{Deserialize, Serialize};
 use turk::error::{Result, TurkError};
@@ -16,6 +18,9 @@ pub enum AsistanYanit {
         arac: String,
         parametre: Option<String>,
         parametre2: Option<String>,
+        /// `kod_yaz` ekleme hedefi; yoksa dosyanın tamamı yazılır.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enjekte_hedef: Option<String>,
     },
     DogalDil {
         metin: String,
@@ -87,6 +92,7 @@ impl BekleyenIslem {
             .into_iter()
             .zip(araclar.iter().zip(&vekil_listeleri))
             .map(|(ozet, (arac, vekil_listesi))| OnayAdimi {
+                fark: matches!(arac, Some(AracKomut::DegisiklikUygula(_))),
                 ozet: gorunur_metin(&ozet).0,
                 tam_metin: vekil_listesi
                     .clone()
@@ -168,12 +174,15 @@ impl AsistanBeyni {
             .map_err(TurkError::RuntimeError)?;
         match onaylanmis.yurutmeye_al() {
             Yurutme::Asistan(BekleyenIslem::Arac { girdi, arac }, onay) => {
-                let ham = araclar::arac_calistir(&arac, Some(&onay))?;
-                Ok(self.arac_sonucunu_yorumla(&girdi, &arac, &ham))
+                let (ham, oneri) = araclar::arac_calistir_onerili(&arac, Some(&onay))?;
+                let yanit = self.arac_sonucunu_yorumla(&girdi, &arac, &ham);
+                Ok(self.oneriyi_ekle(yanit, girdi, oneri))
             }
             Yurutme::Asistan(BekleyenIslem::Zincir { girdi, plan }, onay) => {
-                let sonuc = otonom_zincir_planlayici::zincir_yurut(&plan, Some(&onay))?;
-                Ok(zincir_yanit_bicimlendir(&girdi, sonuc))
+                let mut sonuc = otonom_zincir_planlayici::zincir_yurut(&plan, Some(&onay))?;
+                let oneri = sonuc.oneri.take();
+                let yanit = zincir_yanit_bicimlendir(&girdi, sonuc);
+                Ok(self.oneriyi_ekle(yanit, girdi, oneri))
             }
             // Asistan yalnız kendi isteklerini bekletir (`onaya_birak`).
             Yurutme::SurecListesi(..) | Yurutme::OtonomYetki(_) => Err(TurkError::RuntimeError(
@@ -197,10 +206,46 @@ impl AsistanBeyni {
             .islem()
             .map(|i| i.ozet_satirlari().join("; "))
             .unwrap_or_default();
+        if let Some(BekleyenIslem::Arac {
+            arac: AracKomut::DegisiklikUygula(plan),
+            ..
+        }) = istek.islem()
+        {
+            plan.kurtarmadan_vazgec();
+        }
         istek.reddet(kaynak, istemci);
         Some(format!(
             "İşlem iptal edildi, hiçbir şey çalıştırılmadı: {ozet}"
         ))
+    }
+
+    /// Önerilen değişikliği farkıyla birlikte ayrı bir onaya bırakır.
+    fn oneriyi_ekle(
+        &mut self,
+        yanit: String,
+        girdi: String,
+        oneri: Option<DegisiklikPlani>,
+    ) -> String {
+        match oneri {
+            Some(plan) => format!(
+                "{yanit}\n\n{}",
+                self.onaya_birak(BekleyenIslem::Arac {
+                    girdi,
+                    arac: AracKomut::DegisiklikUygula(Box::new(plan)),
+                })
+            ),
+            None => yanit,
+        }
+    }
+
+    /// Önceki oturumda yarım kalmış bir dosya değişikliği varsa geri alınmasını onaya sunar;
+    /// gösterilecek metni döndürür. Açılışta bir kez çağrılır.
+    pub(crate) fn yarim_kalani_sor(&mut self) -> Option<String> {
+        let plan = degisiklik::yarim_kalan()?;
+        Some(self.onaya_birak(BekleyenIslem::Arac {
+            girdi: "yarım kalan işlem".into(),
+            arac: AracKomut::DegisiklikUygula(Box::new(plan)),
+        }))
     }
 
     /// Bekleyen isteği yalnız kimliği eşleşirse çıkarır; eşleşmezse `onay_eskidi` yazar.
@@ -285,6 +330,7 @@ impl AsistanBeyni {
                 // Süreç listesi onay isteğinden önce bir kez alınır; pencerede gösterilen ve
                 // yürütülen liste aynıdır (S-02, L1).
                 otonom_zincir_planlayici::vekil_adaylarini_al(&mut plan, vekil::surec_adaylari);
+                otonom_zincir_planlayici::refaktorleri_planla(&mut plan)?;
                 if zincir_onay_gerekir(&plan) {
                     return Ok(self.onaya_birak(BekleyenIslem::Zincir {
                         girdi: girdi.to_string(),
@@ -304,15 +350,23 @@ impl AsistanBeyni {
                 arac,
                 parametre,
                 parametre2,
+                enjekte_hedef,
             } => {
                 let json = AracCagrisiJson {
                     arac,
                     parametre,
                     parametre2,
-                    enjekte_hedef: None,
+                    enjekte_hedef,
                 };
                 let arac_komut = araclar::AracKomut::json_den(&json)
                     .ok_or_else(|| TurkError::RuntimeError("Geçersiz araç çağrısı.".into()))?;
+                // Refaktörün farkı onaydan önce hesaplanır; onaylanan, gösterilen farktır.
+                let arac_komut = match arac_komut {
+                    AracKomut::ProjeRefaktor { yol, istek } => AracKomut::DegisiklikUygula(
+                        Box::new(refaktor_planla(&yol, &istek).map_err(TurkError::RuntimeError)?),
+                    ),
+                    diger => diger,
+                };
 
                 if arac_komut.onay_gerekir() {
                     return Ok(self.onaya_birak(BekleyenIslem::Arac {
@@ -386,18 +440,18 @@ impl AsistanBeyni {
             }
             AracKomut::OtonomDerle { .. } => {
                 if ham.contains("✓ [DERLE]") {
-                    "Otonom derleme döngüsü temiz tamamlandı, kanka! 🏎️"
+                    "Proje derleniyor, kanka! 🏎️"
                 } else {
-                    "Derleme döngüsü çalıştı — kalan hatalar için loga bak."
+                    "Projede derleme hatası var — ayrıntılar logda."
                 }
             }
-            AracKomut::ProjeRefaktor { .. } => {
-                if ham.contains("✓ [REFAKTÖR]") {
-                    "Geliştirme tamamlandı ve kararlı şekilde derlendi, hazır!"
-                } else {
-                    "Refaktör hattı çalıştı — enjeksiyon yapıldı, derleme raporuna bak."
-                }
-            }
+            AracKomut::DegisiklikUygula(plan) => match (plan.tur(), ham.contains('✗')) {
+                (PlanTuru::Kurtarma, false) => "Yarım kalan işlem geri alındı.",
+                (_, false) => "Değişiklik yazıldı ve proje derlendi, hazır!",
+                (_, true) => "Değişiklik uygulanmadı — ayrıntılar logda.",
+            },
+            // Onaydan önce `DegisiklikUygula`ya çevrilir.
+            AracKomut::ProjeRefaktor { .. } => "Refaktör uygulanmadı.",
         };
 
         format!(
@@ -427,55 +481,65 @@ fn arac_to_yanit(arac: &AracKomut) -> AsistanYanit {
             arac: "dosya_listele".into(),
             parametre: Some(yol.clone()),
             parametre2: None,
+            enjekte_hedef: None,
         },
         AracKomut::TerminalKomut { komut } => AsistanYanit::AracCagrisi {
             arac: "terminal_komutu_calistir".into(),
             parametre: Some(komut.clone()),
             parametre2: None,
+            enjekte_hedef: None,
         },
         AracKomut::SistemDurumu => AsistanYanit::AracCagrisi {
             arac: "sistem_durumu".into(),
             parametre: None,
             parametre2: None,
+            enjekte_hedef: None,
         },
         AracKomut::ProjeDerle { yol } => AsistanYanit::AracCagrisi {
             arac: "proje_derle".into(),
             parametre: Some(yol.clone()),
             parametre2: None,
+            enjekte_hedef: None,
         },
         AracKomut::ProjeKontrol { yol } => AsistanYanit::AracCagrisi {
             arac: "proje_kontrol".into(),
             parametre: Some(yol.clone()),
             parametre2: None,
+            enjekte_hedef: None,
         },
         AracKomut::DosyaYaz { yol, icerik } => AsistanYanit::AracCagrisi {
             arac: "dosya_yaz".into(),
             parametre: Some(yol.clone()),
             parametre2: Some(icerik.clone()),
+            enjekte_hedef: None,
         },
         AracKomut::DosyaOlustur { yol, icerik } => AsistanYanit::AracCagrisi {
             arac: "dosya_olustur".into(),
             parametre: Some(yol.clone()),
             parametre2: Some(icerik.clone()),
+            enjekte_hedef: None,
         },
         AracKomut::HafizaTara { anahtar_kelime } => AsistanYanit::AracCagrisi {
             arac: "hafiza_tara".into(),
             parametre: Some(anahtar_kelime.clone()),
             parametre2: None,
+            enjekte_hedef: None,
         },
         AracKomut::WebArama { sorgu } => AsistanYanit::AracCagrisi {
             arac: "web_arama".into(),
             parametre: Some(sorgu.clone()),
             parametre2: None,
+            enjekte_hedef: None,
         },
         AracKomut::KodYaz {
             yol,
             icerik,
-            enjekte_hedef: _,
+            enjekte_hedef,
         } => AsistanYanit::AracCagrisi {
             arac: "kod_yaz".into(),
             parametre: Some(yol.clone()),
             parametre2: Some(icerik.clone()),
+            enjekte_hedef: enjekte_hedef.clone(),
         },
         AracKomut::OtonomDerle {
             yol,
@@ -488,11 +552,20 @@ fn arac_to_yanit(arac: &AracKomut) -> AsistanYanit {
             } else {
                 None
             },
+            enjekte_hedef: None,
         },
         AracKomut::ProjeRefaktor { yol, istek } => AsistanYanit::AracCagrisi {
             arac: "proje_refaktor".into(),
             parametre: Some(yol.clone()),
             parametre2: Some(istek.clone()),
+            enjekte_hedef: None,
+        },
+        // Metinden ya da JSON'dan üretilmez; çağrıya çevrilirse «Geçersiz araç çağrısı» olur.
+        AracKomut::DegisiklikUygula(_) => AsistanYanit::AracCagrisi {
+            arac: arac.etiket().into(),
+            parametre: None,
+            parametre2: None,
+            enjekte_hedef: None,
         },
     }
 }
@@ -985,7 +1058,7 @@ mod tests {
         assert!(p.adimlar[1]
             .ozet
             .starts_with("2. Kod dosyası yaz: src/ornek.rs"));
-        assert!(p.adimlar[2].ozet.starts_with("3. Otonom derleme döngüsü"));
+        assert!(p.adimlar[2].ozet.starts_with("3. Otonom derleme: "));
         assert_eq!(
             p.adimlar[1].tam_metin.as_ref().map(|t| t.metin.as_str()),
             Some(crate::otomasyon::kod_ustasi::MERHABA_DUNYA_RS)
@@ -1076,6 +1149,91 @@ mod tests {
     }
 
     /// Gizli karakterli kısa komut: özet de tam metin de karakteri görünür gösterir, uyarı açılır.
+    /// S-06: refaktörün farkı onaydan önce pencerede görünür ve o ana kadar dosya değişmez.
+    #[test]
+    fn refaktor_onaydan_once_farki_gosterir() {
+        let yol = guvenlik::test_ortami().join("s06_refaktor.rs");
+        let ozgun = "fn a() {\n}\n";
+        std::fs::write(&yol, ozgun).unwrap();
+        let mut beyin = AsistanBeyni::yeni();
+        let json = serde_json::json!({
+            "arac": "proje_refaktor", "parametre": yol, "parametre2": "siber özellik"
+        });
+        let y = beyin.dusunce_dongusu(&json.to_string(), "").unwrap();
+        assert!(y.contains("Onay gerekiyor"), "{y}");
+        let adim = &beyin.bekleyen_istek().unwrap().pencere().adimlar[0];
+        assert!(adim.fark);
+        let fark = &adim.tam_metin.as_ref().unwrap().metin;
+        assert!(fark.contains("\n+fn turk_siber_etiket()"), "{fark}");
+        reddet(&mut beyin).unwrap();
+        assert_eq!(std::fs::read_to_string(&yol).unwrap(), ozgun);
+
+        // Zincirde de aynı: refaktör adımı onay isteğinden önce farka çevrilir.
+        let y = beyin
+            .dusunce_dongusu(
+                &format!("{} dosyasını refaktör et ve ardından derle", yol.display()),
+                "",
+            )
+            .unwrap();
+        assert!(y.contains("Onay gerekiyor"), "{y}");
+        let p = beyin.bekleyen_istek().unwrap().pencere();
+        assert!(p.zincir && p.adimlar.iter().any(|a| a.fark), "{p:?}");
+        assert_eq!(std::fs::read_to_string(&yol).unwrap(), ozgun);
+    }
+
+    /// `kod_yaz`ın ekleme hedefi onaya kadar taşınır; düşseydi dosyanın tamamı ezilirdi.
+    #[test]
+    fn kod_yaz_ekleme_hedefi_korunur() {
+        let yol = guvenlik::test_ortami().join("ekleme_hedefi.rs");
+        std::fs::write(&yol, "fn a() {\n}\n").unwrap();
+        let mut beyin = AsistanBeyni::yeni();
+        let json = serde_json::json!({
+            "arac": "kod_yaz", "parametre": yol, "parametre2": "    x();", "enjekte_hedef": "fn a"
+        });
+        beyin.dusunce_dongusu(&json.to_string(), "").unwrap();
+        let kimlik = beyin.bekleyen_istek().unwrap().kimlik();
+        beyin
+            .bekleyeni_onayla(kimlik, OnayKaynagi::Pencere, "test")
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&yol).unwrap(),
+            "fn a() {\n    x();\n}\n"
+        );
+    }
+
+    /// R-01: işlem ortasında kapanan Kokpit sonraki açılışta geri almayı onaya sunar.
+    #[test]
+    fn yarim_kalan_islem_acilista_sorulur_ve_onayla_geri_alinir() {
+        use crate::otomasyon::degisiklik::DosyaDegisikligi;
+        let yol = guvenlik::test_ortami().join("r01_yarim.rs");
+        std::fs::write(&yol, "özgün\n").unwrap();
+        let plan = DegisiklikPlani::yeni(
+            PlanTuru::Refaktor,
+            "r01 denemesi".into(),
+            "test",
+            vec![DosyaDegisikligi {
+                yol: yol.clone(),
+                eski: "özgün\n".into(),
+                yeni: "yarım\n".into(),
+            }],
+            Some(".".into()),
+        )
+        .unwrap();
+        degisiklik::cok(degisiklik::uygula(&plan).unwrap());
+        assert_eq!(std::fs::read_to_string(&yol).unwrap(), "yarım\n");
+
+        let mut beyin = AsistanBeyni::yeni();
+        let metin = beyin.yarim_kalani_sor().expect("yarım işlem");
+        assert!(metin.contains("r01 denemesi"), "{metin}");
+        let kimlik = beyin.bekleyen_istek().unwrap().kimlik();
+        let y = beyin
+            .bekleyeni_onayla(kimlik, OnayKaynagi::Pencere, "test")
+            .unwrap();
+        assert!(y.contains("Yarım kalan işlem geri alındı"), "{y}");
+        assert_eq!(std::fs::read_to_string(&yol).unwrap(), "özgün\n");
+        assert!(beyin.yarim_kalani_sor().is_none());
+    }
+
     #[test]
     fn gizli_karakterli_komut_isaretlenir() {
         guvenlik::test_ortami();

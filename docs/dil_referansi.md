@@ -79,7 +79,8 @@ turk denetle dosya.turk    # ya da: turk check dosya.turk — eğitmeden doğrul
    atanıyorsa her yerde tanımlı sayılır; işlev içinde ayrıca parametreler ve
    gövdede atanan adlar tanımlıdır. Model komutlarındaki çıplak adlar (`relu`,
    `mse`) ad olarak geçerlidir. Bütün hatalar (en çok 20) birlikte bildirilir.
-3. **Model komutları**: katman zinciri ve veri ile modelin giriş boyutunun uyumu. Koşullar ve döngüler yine işletilir; `egit`,
+3. **Model komutları**: katman zinciri ve veri ile modelin giriş boyutunun uyumu. CSV'nin
+bütün satırları okunur; boş ya da sayı olmayan hücre ve eksik sütun satır numarasıyla bildirilir. Koşullar ve döngüler yine işletilir; `egit`,
 `degerlendir` ve `dogruluk` bu modda `0` döndürür. Veri dosyası diskte yoksa
 (ör. henüz indirilmemiş MNIST CSV'si) hata yerine uyarı verir ve boyut kontrolünü atlar.
 
@@ -589,7 +590,7 @@ verir (`tests/dil_degerleri.rs`).
 | `egit(epoch, batch [, anahtarlar])` | Modeli eğitir | `egit(200, 4, sabir=15)` |
 | `tahmin([[...], ...])` | Her satırı bir örnek olarak tahmin eder (`tahmin_et` de olur) | `tahmin([[0.0, 1.0], [1.0, 1.0]])` |
 | `degerlendir()` | Doğrulama (yoksa eğitim) kümesinde MSE kaybını döndürür | `k = degerlendir()` |
-| `dogruluk()` | Doğrulama (yoksa eğitim) kümesinde doğruluk oranını döndürür | `d = dogruluk()` |
+| `dogruluk()` | Doğrulama (yoksa eğitim) kümesinde doğruluk oranını döndürür; yalnız sınıflandırmada. Hedef fiyat gibi bir sayıysa hata verir, `degerlendir()` kullanın | `d = dogruluk()` |
 | `metin_veri_yukle("dosya.csv" [, anahtarlar])` | Metin sütunundan BPE sözlüğü eğitir, metinleri kimliklere kodlar — bkz. [Türkçe metin](#türkçe-metin-ve-dizi-modelleri) | `metin_veri_yukle("yorumlar.csv", uzunluk=16)` |
 | `tahmin_metin("…" [, "…"])` | Metinleri sınıflandırır, sınıf adı ve olasılığı yazar | `tahmin_metin("çok güzeldi")` |
 | `dil_verisi_yukle("dosya.txt" [, anahtarlar])` | Düz metinden (her satır bir metin) sözlük ve "önceki birimler → sonraki birim" örnekleri kurar — bkz. [Metin üretmek](#metin-üretmek) | `dil_verisi_yukle("adlar.txt", uzunluk=16)` |

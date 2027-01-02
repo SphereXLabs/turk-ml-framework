@@ -12,6 +12,8 @@ pub struct OnayAdimi {
     /// Özette görünmeyen tam metin (kabuk komutu, yazılacak içerik); görünmez karakterler
     /// [`gorunur_metin`] ile işaretlenmiş hâlde.
     pub tam_metin: Option<TamMetin>,
+    /// Tam metin bir dosya farkı mı (eklenen ve silinen satırlar renkli çizilir)?
+    pub fark: bool,
 }
 
 /// Bir adımın tam metni ve onu okumayı kolaylaştıran sayılar.
@@ -240,12 +242,36 @@ fn binlik(n: usize) -> String {
     v
 }
 
-/// Onay penceresini görsel denemek için örnek işlemler: `zincir` (birden fazla dosya yazan,
+fn ornek_fark() -> Option<super::BekleyenIslem> {
+    use crate::otomasyon::degisiklik::{DegisiklikPlani, DosyaDegisikligi, PlanTuru};
+    let eski = "use std::fs;\n\nfn oku(yol: &str) -> String {\n    let m = fs::read_to_string(yol)\n    \
+                m.unwrap_or_default()\n}\n\nfn main() {\n    println!(\"{}\", oku(\"a.txt\"));\n}\n";
+    let plan = DegisiklikPlani::yeni(
+        PlanTuru::Onarim,
+        "Otomatik onarım: .".into(),
+        "yazılır ve derlenir, derlenmezse geri alınır",
+        vec![DosyaDegisikligi {
+            yol: "src/main.rs".into(),
+            eski: eski.into(),
+            yeni: eski.replace("(yol)\n", "(yol);\n"),
+        }],
+        Some(".".into()),
+    )?;
+    Some(super::BekleyenIslem::Arac {
+        girdi: "önizleme: fark".into(),
+        arac: crate::otomasyon::araclar::AracKomut::DegisiklikUygula(Box::new(plan)),
+    })
+}
+
+/// Onay penceresini görsel denemek için örnek işlemler: `fark` (önerilen dosya değişikliği), `zincir` (birden fazla dosya yazan,
 /// kabuk komutu ve Vekil adımı içeren otonom zincir) ya da `uzun` (çok uzun komut, binlerce
 /// satırlık dosya, satır sonu olmayan 2 MB içerik). Yalnız önizleme ve testler içindir.
 pub fn ornek_islem(tur: &str) -> Option<super::BekleyenIslem> {
     use super::{BekleyenIslem, ZincirAdimi};
     use crate::otomasyon::araclar::AracKomut;
+    if tur == "fark" {
+        return ornek_fark();
+    }
     fn adim(etiket: &str, arac: Option<AracKomut>, vekil: bool) -> ZincirAdimi {
         ZincirAdimi {
             etiket: etiket.into(),
