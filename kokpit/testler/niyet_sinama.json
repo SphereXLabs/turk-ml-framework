@@ -1,0 +1,174 @@
+{
+ "selamlama": [
+  "selamlar nasıl gidiyor herkese merhaba",
+  "iyi akşamlar dostum",
+  "merhabalar alper bey"
+ ],
+ "hal_hatir": [
+  "bugün nasıl hissediyorsun",
+  "keyfin yerinde mi alper",
+  "nasılsın iyi misin"
+ ],
+ "vedalasma": [
+  "ben artık gideyim görüşmek üzere",
+  "hadi bay bay",
+  "yarın yine konuşuruz hoşça kal"
+ ],
+ "tesekkur": [
+  "çok teşekkür ederim yardımın için",
+  "sağ olasın",
+  "eline sağlık süper oldu"
+ ],
+ "mizah_sohbet": [
+  "bana komik bir fıkra anlatsana",
+  "beni biraz güldürür müsün",
+  "bir espri patlat"
+ ],
+ "kimlik_sohbet": [
+  "seni kim geliştirdi",
+  "sen bir robot musun",
+  "neler yapabiliyorsun anlat"
+ ],
+ "kullanici_hafiza": [
+  "adım neydi hatırlıyor musun",
+  "beni hatırladın mı",
+  "benim ismim Deniz"
+ ],
+ "motivasyon_tavsiye": [
+  "çalışmak istemiyorum bana moral ver",
+  "çok yoruldum pes edeceğim",
+  "motivasyonum düştü ne yapayım"
+ ],
+ "saat_tarih": [
+  "saat kaç oldu acaba",
+  "ayın kaçındayız bugün",
+  "hangi gündeyiz"
+ ],
+ "hesaplama": [
+  "45 ile 12 yi topla",
+  "144 ün karekökü",
+  "9 kere 8 kaç"
+ ],
+ "doviz_kuru": [
+  "euro bugün ne kadar oldu",
+  "200 dolar kaç lira yapar",
+  "sterlin kuru nedir"
+ ],
+ "haber_gundem": [
+  "bugün neler olmuş haberlere bakalım",
+  "son dakika haberleri neler",
+  "spor haberlerini göster"
+ ],
+ "model_egit_xor": [
+  "xor modelini baştan eğit",
+  "xor ağını çalıştırır mısın",
+  "hadi xor eğitelim"
+ ],
+ "model_egit_derin": [
+  "derin bir ağ eğitir misin",
+  "çok katmanlı modeli çalıştır",
+  "derin öğrenme modelini eğit"
+ ],
+ "kod_uretme_dsl": [
+  "bana turk kodu yazar mısın",
+  "xor için kod yaz",
+  "örnek bir dsl betiği oluştur"
+ ],
+ "hiperparametre_ayar": [
+  "batch boyutu kaç olsun",
+  "öğrenme oranını kaç seçeyim",
+  "en uygun epoch sayısı nedir"
+ ],
+ "egitim_teshis": [
+  "modelim neden öğrenmiyor",
+  "kayıp bir türlü azalmıyor",
+  "doğruluk neden artmıyor"
+ ],
+ "overfitting_cozum": [
+  "model ezberliyor ne yapmalıyım",
+  "aşırı öğrenmeyi nasıl önlerim",
+  "eğitimde iyi testte kötü"
+ ],
+ "canli_tahmin": [
+  "0 ve 1 girersem ne tahmin eder",
+  "1 1 için sonuç tahmini yap",
+  "modele tahmin yaptır"
+ ],
+ "model_disa_aktar": [
+  "eğittiğim modeli indirmek istiyorum",
+  "modeli dosyaya kaydet",
+  "ağırlıkları dışa aktar"
+ ],
+ "sistem_durumu": [
+  "sistem ne durumda",
+  "her şey çalışıyor mu kontrol et",
+  "sürümün kaç"
+ ],
+ "performans_f32_blas": [
+  "f32 ile f64 arasında hız farkı var mı",
+  "eğitimi nasıl hızlandırırım",
+  "blas performansı artırır mı"
+ ],
+ "kavram_aciklama": [
+  "softmax ne işe yarar",
+  "gradyan inişini açıkla",
+  "dropout ne demek"
+ ],
+ "rust_mimari_soru": [
+  "rustta sahiplik nasıl çalışır",
+  "borrow checker nedir",
+  "cargo ne işe yarıyor"
+ ],
+ "web_arastirma": [
+  "internette transformer modellerini araştır",
+  "githubda rust projeleri bul",
+  "webde yapay zeka ara"
+ ],
+ "takip_detay": [
+  "biraz daha detaylı anlatır mısın",
+  "peki neden böyle",
+  "bir örnek daha verir misin"
+ ],
+ "not_al": [
+  "şunu not alır mısın",
+  "notlarımı gösterir misin",
+  "bütün notlarımı sil"
+ ],
+ "sayac_baslat": [
+  "20 dakikalık sayaç kur",
+  "bana 5 dakika say",
+  "yarım saatlik zamanlayıcı"
+ ],
+ "ansiklopedi_ara": [
+  "einstein kimdir",
+  "osmanlı hakkında bilgi verir misin",
+  "mars gezegeni nedir"
+ ],
+ "birim_cevir": [
+  "10 mil kaç kilometre",
+  "3 kilo kaç pound",
+  "2 gb kaç megabayt"
+ ],
+ "_yabanci": [
+  "bana bir şiir yaz",
+  "en iyi pizza nerede yenir",
+  "kurabiye nasıl yapılır",
+  "türkiyenin başkenti neresi",
+  "asdf qwer zxcv",
+  "kedim yemek yemiyor",
+  "hangi telefonu almalıyım",
+  "bugün çok mutsuzum",
+  "araba lastiği nasıl değişir",
+  "annem hastalandı",
+  "film önerir misin",
+  "tatile nereye gideyim",
+  "kırmızı ayakkabı istiyorum",
+  "maç kaç kaç bitti",
+  "bilet almak istiyorum",
+  "çorba içtim",
+  "uçak kaçta kalkıyor",
+  "sevgilimden ayrıldım",
+  "kahve mi çay mı",
+  "okul ne zaman açılıyor"
+ ]
+}

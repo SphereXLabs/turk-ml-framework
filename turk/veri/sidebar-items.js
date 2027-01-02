@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["BosKurali","OlcekTuru"],"fn":["bicim_denetle","csv_semasi_oku","mnist_csv_indir"],"mod":["mnist"],"struct":["CsvAyarlari","CsvEpochOkuyucu","CsvSemasi","CsvVeriAkisi","Olcek","VeriHazirlik"]};

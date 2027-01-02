@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["AZAMI_SATIR","VARSAYILAN_KAYNAK"],"fn":["csv_yaz","mnist_csv_indir"]};

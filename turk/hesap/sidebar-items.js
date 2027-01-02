@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["GPU_ESIGI","PARALEL_ESIGI"],"enum":["GpuDurumu"],"fn":["carp","carp_cihazda","cihaz_olcumu","etkin_cihaz","gpu_carp","gpu_durumu","gpu_esigi","gpu_esigini_ayarla","gpu_zaman_damgasi_var","kapsam","olcum_metni","paralel_carp","son_gpu_dokumu","son_gpu_zamani"],"struct":["CihazKapsami","OlcumSatiri"]};

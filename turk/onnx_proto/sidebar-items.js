@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["CIKTI_ADI","GIRDI_ADI"],"fn":["disa_aktar","ice_aktar"]};

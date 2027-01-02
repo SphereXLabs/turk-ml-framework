@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["AZAMI_PARAMETRE"],"fn":["boyut_dogrula","create_initializer"],"struct":["GlorotNormal","GlorotUniform","HeNormal","HeUniform","Ones","RandomNormal","Xavier","Zeros"],"trait":["Initializer"]};

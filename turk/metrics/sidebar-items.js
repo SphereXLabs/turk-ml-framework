@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["create_metric","karisiklik_matrisi","sinif_olcutleri"],"struct":["Accuracy","F1","MAE","MSE","Precision","R2","RMSE","Recall"],"trait":["Metric"]};
