@@ -128,6 +128,40 @@ fn karisiklik(ciftler: &[(usize, usize)], k: usize) -> Vec<(usize, usize, usize)
     sayim
 }
 
+/// Karışıklık matrisi: satır gerçek sınıf, sütun tahmin edilen sınıf.
+pub fn karisiklik_matrisi(
+    y_true: &ArrayView2<Float>,
+    y_pred: &ArrayView2<Float>,
+) -> Vec<Vec<usize>> {
+    let (ciftler, k) = sinif_ciftleri(y_true, y_pred);
+    let mut matris = vec![vec![0; k]; k];
+    for (t, p) in ciftler {
+        if let Some(hucre) = matris.get_mut(t).and_then(|s| s.get_mut(p)) {
+            *hucre += 1;
+        }
+    }
+    matris
+}
+
+/// Her sınıf için (kesinlik, duyarlılık, F1, gerçek örnek sayısı).
+pub fn sinif_olcutleri(
+    y_true: &ArrayView2<Float>,
+    y_pred: &ArrayView2<Float>,
+) -> Vec<(Float, Float, Float, usize)> {
+    let (ciftler, k) = sinif_ciftleri(y_true, y_pred);
+    karisiklik(&ciftler, k)
+        .into_iter()
+        .map(|(dp, yp, yn)| {
+            (
+                kesinlik(dp, yp, yn),
+                duyarlilik(dp, yp, yn),
+                f1(dp, yp, yn),
+                dp + yn,
+            )
+        })
+        .collect()
+}
+
 /// İkili sınıflandırmada pozitif sınıfın (1), çok sınıflıda sınıfların
 /// makro ortalaması alınır. Hiç örneği olmayan (dp+yp+yn = 0) sınıflar
 /// ortalamaya katılmaz.
@@ -167,6 +201,15 @@ fn duyarlilik(dp: usize, _yp: usize, yn: usize) -> Float {
         0.0
     } else {
         dp as Float / (dp + yn) as Float
+    }
+}
+
+fn f1(dp: usize, yp: usize, yn: usize) -> Float {
+    let (p, r) = (kesinlik(dp, yp, yn), duyarlilik(dp, yp, yn));
+    if p + r == 0.0 {
+        0.0
+    } else {
+        2.0 * p * r / (p + r)
     }
 }
 
@@ -233,14 +276,7 @@ impl F1 {
 
 impl Metric for F1 {
     fn compute(&self, y_true: &ArrayView2<Float>, y_pred: &ArrayView2<Float>) -> Float {
-        ortalama_skor(y_true, y_pred, |dp, yp, yn| {
-            let (p, r) = (kesinlik(dp, yp, yn), duyarlilik(dp, yp, yn));
-            if p + r == 0.0 {
-                0.0
-            } else {
-                2.0 * p * r / (p + r)
-            }
-        })
+        ortalama_skor(y_true, y_pred, f1)
     }
 
     fn name(&self) -> &'static str {

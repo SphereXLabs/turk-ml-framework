@@ -1,0 +1,29 @@
+# Ev fiyatı tahmini: CSV'den sayı tahminine, yalnız TÜRK ile.
+#
+# Veri yapaydır (examples/veri/tablo_uret.py). Bazı satırlarda bina yaşı ya da kat boştur.
+# Depo kökünden çalıştırın: turk examples/ev_fiyati.turk
+
+tohum(7)
+
+# bos="ortanca"      : boş hücreye sütunun ortancası yazılır
+# olcekle="standart" : her sütun ortalaması 0, sapması 1 olacak biçimde ölçeklenir
+# hedef_olcekle      : milyonluk fiyatlar da ölçeklenir; tahminler yine TL olarak gelir
+veri = veri_yukle("examples/veri/evler.csv", hedef="fiyat", bolme=0.2, bos="ortanca", olcekle="standart", hedef_olcekle=doğru)
+
+model = Model(
+    Katman.Giris(5),
+    Katman.Yogun(16, aktivasyon="relu"),
+    Katman.Yogun(1)
+)
+model.derle(Adam(0.01), kayip="mse")
+model.egit(veri, epoch=150, batch=32, sabir=20)
+
+# R²: 0 her eve ortalama fiyatı söylemek kadar iyi, 1 kusursuz
+yazdir("R²:", yuvarla(model.r2_skoru(veri.dogrulama), 3))
+yazdir("Ortalama hata (TL):", yuvarla(model.mutlak_hata(veri.dogrulama)))
+
+# Ölçek modelle birlikte saklanır: yüklenen model de metrekare alır, TL verir
+model.kaydet("egitim_ev_model.json")
+m = yukle("egitim_ev_model.json")
+fiyat = m.tahmin([[120, 3, 10, 2, 5.0]])[0][0]
+yazdir("120 m², 3 oda, 10 yaşında, merkeze 5 km:", yuvarla(fiyat), "TL")

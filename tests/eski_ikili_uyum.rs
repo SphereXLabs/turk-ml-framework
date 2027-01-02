@@ -108,8 +108,8 @@ fn bozuk_ve_gelecek_surum_dosyalar_acik_hata_verir() {
     }
 
     let mut gelecek = b"TURKIKL\0".to_vec();
-    gelecek.extend_from_slice(&2u32.to_le_bytes());
+    gelecek.extend_from_slice(&3u32.to_le_bytes());
     gelecek.extend_from_slice(&tam);
     let e = m.load_from_ikili_bytes(&gelecek).unwrap_err().to_string();
-    assert!(e.contains("sürümü 2"), "{e}");
+    assert!(e.contains("sürümü 3"), "{e}");
 }

@@ -267,6 +267,7 @@ TÜRK dili, yapay zeka modelleri oluşturmak ve eğitmek için doğal Türkçe s
 # Veri
 veri_yukle("veri.csv", bolme=0.2)        # son sütun etiket; bolme = doğrulama oranı
 veri_yukle("xor")                         # yerleşik veri setleri: xor, kume
+veri_yukle("evler.csv", hedef="fiyat", bolme=0.2, bos="ortanca", olcekle="standart", hedef_olcekle=doğru)
 
 # Model
 model_olustur()
@@ -287,12 +288,17 @@ egit(200, 4, sabir=15, min_delta=0.0001)  # erken durdurma
 tahmin([[0.0, 1.0], [1.0, 1.0]])
 kayip = degerlendir()       # doğrulama (yoksa eğitim) kümesinde MSE
 d = dogruluk()              # 0–1 arası doğruluk
+f = f1_skoru()              # ayrıca: kesinlik, duyarlilik, karisiklik_matrisi, sinif_raporu
+r = r2_skoru()              # sayı tahmininde; ayrıca mutlak_hata
 model_bilgisi()
 
 # Kaydetme ve yükleme
 kaydet("model.json")
-yukle("model.json")
+m = yukle("model.json")     # ölçek ve sınıf adları da modelle birlikte gelir
 ```
+
+Uçtan uca örnekler: `examples/ev_fiyati.turk` (fiyat tahmini), `examples/meyve_siniflari.turk`
+(yazılı sınıf adları).
 
 Değişkenler, koşullar, döngüler ve işlevler de desteklenir:
 

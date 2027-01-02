@@ -447,6 +447,11 @@ impl TipDenetci {
                 }
             }
             Ifade::Dsl { ad, .. } if ad == "veri_yukle" => Tip::Veri,
+            Ifade::Dsl { ad, .. }
+                if matches!(ad.as_str(), "yukle" | "modeli_ikili_yukle" | "ikili_yukle") =>
+            {
+                Tip::Model
+            }
             Ifade::Dsl { .. } => Tip::Herhangi,
         }
     }

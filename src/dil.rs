@@ -103,8 +103,8 @@ pub struct TurkDil {
     metin_isleyici: Option<MetinIsleyici>,
     /// Son `egit` çağrısında gerçekten çalışan epoch sayısı (erken durdurma dahil)
     son_egitim_epoch: Option<usize>,
-    /// Son `tahmin(...)` çıktısı, örnek örnek
-    son_tahmin: Option<Vec<Vec<f64>>>,
+    /// Liste veren son komutun (`tahmin`, `tahmin_sinif`, `karisiklik_matrisi`) sonucu
+    son_liste: Option<Arg>,
 }
 
 /// Metin modelleri için tokenizer + dizi uzunluğu + sınıf adları.
@@ -136,7 +136,7 @@ impl TurkDil {
             harici_model_bekleniyor: false,
             metin_isleyici: None,
             son_egitim_epoch: None,
-            son_tahmin: None,
+            son_liste: None,
         }
     }
 
@@ -153,11 +153,16 @@ impl TurkDil {
         )
     }
 
+    /// Statik analizde modelin diskte olmadığını bildirir; önceki değeri döndürür.
+    pub(crate) fn model_bekleniyor_ayarla(&mut self, bekleniyor: bool) -> bool {
+        std::mem::replace(&mut self.harici_model_bekleniyor, bekleniyor)
+    }
+
     /// Etkin veri setinin adı ve kopyası (`veri = veri_yukle(...)` için).
     /// Statik analizde dosya diskte yoksa `None` döner.
     /// Son eğitimde çalışan epoch sayısını verir ve sıfırlar.
-    pub(crate) fn son_tahmin_al(&mut self) -> Option<Vec<Vec<f64>>> {
-        self.son_tahmin.take()
+    pub(crate) fn son_liste_al(&mut self) -> Option<Arg> {
+        self.son_liste.take()
     }
 
     pub(crate) fn son_egitim_epoch_al(&mut self) -> Option<usize> {
@@ -385,19 +390,58 @@ impl TurkDil {
             && self.harici_model_bekleniyor
             && matches!(
                 ad,
-                "tahmin"
+                "derle"
+                    | "egit"
+                    | "tahmin"
+                    | "tahmin_sinif"
                     | "tahmin_metin"
                     | "metin_uret"
                     | "degerlendir"
                     | "dogruluk"
+                    | "kesinlik"
+                    | "duyarlilik"
+                    | "f1_skoru"
+                    | "r2_skoru"
+                    | "mutlak_hata"
+                    | "karisiklik_matrisi"
+                    | "sinif_raporu"
                     | "model_bilgisi"
                     | "kaydet"
                     | "modeli_ikili_kaydet"
                     | "onnx_disa_aktar"
             )
         {
-            warn!("⚠ Satır {satir_no}: yüklenecek model diskte yok — kontrol atlandı");
-            return Ok(Value::None);
+            warn!("⚠ Satır {satir_no}: yüklenecek model diskte yok —  kontrol atlandı");
+            // Sonuç çalışırkenki türde olsun: betik onunla hesap yapabilir
+            return Ok(match ad {
+                "derle" => {
+                    derle_parametreleri(a)?;
+                    Value::None
+                }
+                "egit" => {
+                    egit_parametreleri(a)?;
+                    Value::Number(0.0)
+                }
+                "degerlendir" | "dogruluk" | "kesinlik" | "duyarlilik" | "f1_skoru"
+                | "r2_skoru" | "mutlak_hata" => Value::Number(0.0),
+                "tahmin" | "tahmin_sinif" => {
+                    let n = tahmin_girdisi(a).map_or(1, |g| g.len());
+                    self.son_liste = Some(if ad == "tahmin" {
+                        sayi_listesi(vec![vec![0.5]; n])
+                    } else {
+                        Arg::Liste(vec![Arg::Metin(String::new()); n])
+                    });
+                    Value::None
+                }
+                "karisiklik_matrisi" => {
+                    self.son_liste = Some(sayi_listesi(vec![vec![0.0; 2]; 2]));
+                    Value::None
+                }
+                "tahmin_metin" | "metin_uret" | "sinif_raporu" | "model_bilgisi" => {
+                    Value::Text(String::new())
+                }
+                _ => Value::None,
+            });
         }
 
         match ad {
@@ -419,7 +463,12 @@ impl TurkDil {
             }
             "degerlendir" => self.degerlendir_komutu(kontrol_modu),
             "dogruluk" => self.dogruluk_komutu(kontrol_modu),
+            "kesinlik" | "duyarlilik" | "f1_skoru" => self.sinif_olcutu_komutu(ad, kontrol_modu),
+            "karisiklik_matrisi" => self.karisiklik_matrisi_komutu(kontrol_modu),
+            "sinif_raporu" => self.sinif_raporu_komutu(kontrol_modu),
+            "r2_skoru" | "mutlak_hata" => self.sayi_olcutu_komutu(ad, kontrol_modu),
             "tahmin" => self.tahmin_icerik(a, kontrol_modu),
+            "tahmin_sinif" => self.tahmin_sinif_icerik(a, kontrol_modu),
             "metin_veri_yukle" => self.metin_veri_yukle_icerik(a, kontrol_modu),
             "tahmin_metin" => self.tahmin_metin_icerik(a, kontrol_modu),
             "dil_verisi_yukle" => self.dil_verisi_yukle_icerik(a, kontrol_modu),
@@ -646,25 +695,23 @@ impl TurkDil {
             .ok_or_else(|| TurkError::DataError(format!("Veri seti bulunamadı: {isim}")))?;
         let (x, y) = match veri.val_veri() {
             Some((x, y)) => (x.clone(), y.clone()),
-            None => veri.egitim_matrisleri().ok_or_else(|| {
+            None => veri.egitim_satirlari_oku()?.ok_or_else(|| {
                 TurkError::DataError(
-                    "Büyük CSV verisi bellekte tutulmuyor; değerlendirme için \
+                    "CSV belleğe sığmayacak kadar büyük; değerlendirme için \
                      veri_yukle(\"dosya.csv\", bolme=0.2) ile doğrulama kümesi ayırın."
                         .into(),
                 )
             })?,
         };
         // Eğitimdeki etiket dönüşümünün aynısı (ör. sınıf kimliği → one-hot)
-        let donusum = match &self.model {
-            Some(model) => etiket_uyumu(
-                veri.etiket_sutun_sayisi(),
-                model.layers.last().map(|k| k.output_size()).unwrap_or(0),
-                model.loss_name(),
-                veri.kaynak(),
-            )?,
-            None => EtiketDonusumu::Yok,
+        let y = match &self.model {
+            Some(model) => {
+                let u = VeriUyumu::kur(model, veri)?;
+                etiketleri_donustur(u.sinif_cevir(y)?, u.donusum)?
+            }
+            None => y,
         };
-        Ok((x, etiketleri_donustur(y, donusum)?))
+        Ok((x, y))
     }
 
     fn son_katman_cikisi(&self) -> usize {
@@ -716,11 +763,16 @@ impl TurkDil {
     fn dogruluk_komutu(&mut self, kontrol_modu: bool) -> Result<Value> {
         use crate::metrics::{Accuracy, Metric};
         if kontrol_modu {
-            if let Some(y) = self.degerlendirme_on_kontrol()? {
-                sinif_etiketlerini_dogrula(&y, self.son_katman_cikisi())?;
-            }
+            self.sinif_on_kontrol()?;
             return Ok(Value::Number(0.0));
         }
+        let (y, tahmin) = self.sinif_tahminleri()?;
+        let oran = Accuracy::new().compute(&y.view(), &tahmin.view());
+        Ok(Value::Number(dtype::to_f64(oran)))
+    }
+
+    /// Değerlendirme kümesinin sınıf etiketleri ve modelin çıktıları (karar sınırı 0.5).
+    fn sinif_tahminleri(&mut self) -> Result<(ndarray::Array2<Float>, ndarray::Array2<Float>)> {
         let (x, y) = self.degerlendirme_kumesi()?;
         sinif_etiketlerini_dogrula(&y, self.son_katman_cikisi())?;
         let model = self
@@ -729,11 +781,203 @@ impl TurkDil {
             .ok_or_else(|| TurkError::RuntimeError("Önce model oluşturup eğitmelisiniz".into()))?;
         let mut tahmin = model.predict(&x.view())?;
         if tahmin.ncols() == 1 && model.loss_name() == "hinge" {
-            // Menteşe kaybında karar sınırı 0'dır; ölçüt 0.5'e bakar
+            // Menteşe kaybında karar sınırı 0'dır; ölçütler 0.5'e bakar
             tahmin += 0.5 as Float;
         }
-        let oran = Accuracy::new().compute(&y.view(), &tahmin.view());
-        Ok(Value::Number(dtype::to_f64(oran)))
+        Ok((y, tahmin))
+    }
+
+    /// Statik analiz: sınıf ölçütleri bu model ve veriyle hesaplanabilir mi?
+    fn sinif_on_kontrol(&self) -> Result<()> {
+        match self.degerlendirme_on_kontrol()? {
+            Some(y) => sinif_etiketlerini_dogrula(&y, self.son_katman_cikisi()),
+            None => Ok(()),
+        }
+    }
+
+    /// `kesinlik()`, `duyarlilik()`, `f1_skoru()`: tek çıkışlı modelde ikinci (pozitif)
+    /// sınıf için, çok çıkışlıda sınıfların ortalaması.
+    fn sinif_olcutu_komutu(&mut self, ad: &str, kontrol_modu: bool) -> Result<Value> {
+        use crate::metrics::{Metric, Precision, Recall, F1};
+        if kontrol_modu {
+            self.sinif_on_kontrol()?;
+            return Ok(Value::Number(0.0));
+        }
+        let (y, t) = self.sinif_tahminleri()?;
+        let olcut: &dyn Metric = match ad {
+            "kesinlik" => &Precision,
+            "duyarlilik" => &Recall,
+            _ => &F1,
+        };
+        Ok(Value::Number(dtype::to_f64(
+            olcut.compute(&y.view(), &t.view()),
+        )))
+    }
+
+    /// Sınıf adları; ad yoksa `0`, `1`, ….
+    fn sinif_adlari(&self, k: usize) -> Vec<String> {
+        let modelin = self
+            .model
+            .as_ref()
+            .and_then(|m| m.hazirlik.as_ref())
+            .map(|h| &h.siniflar);
+        let metnin = self.metin_isleyici.as_ref().map(|i| &i.siniflar);
+        modelin
+            .into_iter()
+            .chain(metnin)
+            .find(|s| s.len() == k)
+            .cloned()
+            .unwrap_or_else(|| (0..k).map(|i| i.to_string()).collect())
+    }
+
+    /// `karisiklik_matrisi()`: satır gerçek sınıf, sütun tahmin.
+    fn karisiklik_matrisi_komutu(&mut self, kontrol_modu: bool) -> Result<Value> {
+        if kontrol_modu {
+            self.sinif_on_kontrol()?;
+            let k = self.son_katman_cikisi().max(2);
+            self.son_liste = Some(sayi_listesi(vec![vec![0.0; k]; k]));
+            return Ok(Value::None);
+        }
+        let (y, t) = self.sinif_tahminleri()?;
+        let matris = crate::metrics::karisiklik_matrisi(&y.view(), &t.view());
+        let adlar = self.sinif_adlari(matris.len());
+        self.son_liste = Some(sayi_listesi(
+            matris
+                .iter()
+                .map(|s| s.iter().map(|&n| n as f64).collect::<Vec<_>>()),
+        ));
+        let mut satirlar = vec![std::iter::once("gerçek \\ tahmin".to_string())
+            .chain(adlar.iter().cloned())
+            .collect::<Vec<_>>()];
+        for (ad, s) in adlar.iter().zip(&matris) {
+            satirlar.push(
+                std::iter::once(ad.clone())
+                    .chain(s.iter().map(|n| n.to_string()))
+                    .collect(),
+            );
+        }
+        Ok(Value::Text(tablo(&satirlar)))
+    }
+
+    /// `sinif_raporu()`: sınıf başına kesinlik, duyarlılık, F1 ve örnek sayısı.
+    fn sinif_raporu_komutu(&mut self, kontrol_modu: bool) -> Result<Value> {
+        if kontrol_modu {
+            self.sinif_on_kontrol()?;
+            return Ok(Value::Text(String::new()));
+        }
+        let (y, t) = self.sinif_tahminleri()?;
+        let olcutler = crate::metrics::sinif_olcutleri(&y.view(), &t.view());
+        let mut satirlar = vec![["sınıf", "kesinlik", "duyarlılık", "F1", "örnek"]
+            .map(String::from)
+            .to_vec()];
+        for (ad, (k, d, f, n)) in self.sinif_adlari(olcutler.len()).iter().zip(&olcutler) {
+            satirlar.push(vec![
+                ad.clone(),
+                format!("{k:.3}"),
+                format!("{d:.3}"),
+                format!("{f:.3}"),
+                n.to_string(),
+            ]);
+        }
+        Ok(Value::Text(tablo(&satirlar)))
+    }
+
+    /// `r2_skoru()` ve `mutlak_hata()`: sayı tahmini ölçütleri, hedefin kendi biriminde.
+    fn sayi_olcutu_komutu(&mut self, ad: &str, kontrol_modu: bool) -> Result<Value> {
+        use crate::metrics::{Metric, MAE, R2};
+        if kontrol_modu {
+            self.degerlendirme_on_kontrol()?;
+        }
+        if let (Some(model), Some(veri)) = (
+            &self.model,
+            self.aktif_veri
+                .as_ref()
+                .and_then(|i| self.veri_setleri.get(i)),
+        ) {
+            let u = VeriUyumu::kur(model, veri)?;
+            if !u.hazirlik.siniflar.is_empty() || u.donusum != EtiketDonusumu::Yok {
+                return Err(TurkError::DataError(format!(
+                    "{ad}() sayı tahmininde kullanılır; bu veri ve model sınıflandırma için. \
+                     dogruluk() ya da f1_skoru() kullanın."
+                )));
+            }
+        }
+        if kontrol_modu {
+            return Ok(Value::Number(0.0));
+        }
+        let (x, y) = self.degerlendirme_kumesi()?;
+        let model = self
+            .model
+            .as_mut()
+            .ok_or_else(|| TurkError::RuntimeError("Önce model oluşturup eğitmelisiniz".into()))?;
+        let t = model.predict(&x.view())?;
+        let deger = if ad == "r2_skoru" {
+            R2.compute(&y.view(), &t.view())
+        } else {
+            MAE.compute(&y.view(), &t.view())
+        };
+        Ok(Value::Number(dtype::to_f64(deger)))
+    }
+
+    /// `tahmin_sinif([[...], ...])`: her örnek için sınıf adı (ad yoksa sınıf numarası).
+    fn tahmin_sinif_icerik(&mut self, a: &Argumanlar, kontrol_modu: bool) -> Result<Value> {
+        // Girdi denetimi ve hesap `tahmin` ile aynı
+        self.tahmin_icerik(a, kontrol_modu).map_err(|e| match e {
+            TurkError::SyntaxError(m) => {
+                TurkError::SyntaxError(m.replacen("tahmin", "tahmin_sinif", 2))
+            }
+            diger => diger,
+        })?;
+        let Some(Arg::Liste(ciktilar)) = self.son_liste.take() else {
+            return Ok(Value::None);
+        };
+        let model = self
+            .model
+            .as_ref()
+            .ok_or_else(|| TurkError::RuntimeError("Önce model oluşturup eğitmelisiniz".into()))?;
+        let adlar = model
+            .hazirlik
+            .as_ref()
+            .map(|h| h.siniflar.clone())
+            .unwrap_or_default();
+        let mentese = model.loss_name() == "hinge";
+        let dogrusal = model
+            .layers
+            .last()
+            .is_some_and(|k| matches!(k.activation_type(), crate::aktivasyon::Activation::Linear));
+        let mut siniflar = Vec::with_capacity(ciktilar.len());
+        let mut metin = String::new();
+        for cikti in ciktilar {
+            let Arg::Liste(degerler) = cikti else {
+                continue;
+            };
+            let degerler: Vec<f64> = degerler.iter().filter_map(Arg::sayi).collect();
+            let sinif = if let [tek] = degerler[..] {
+                if adlar.is_empty() && dogrusal && !mentese {
+                    return Err(TurkError::RuntimeError(
+                        "tahmin_sinif: model sınıf değil sayı tahmin ediyor; tahmin(...) kullanın"
+                            .into(),
+                    ));
+                }
+                usize::from(tek >= if mentese { 0.0 } else { 0.5 })
+            } else {
+                // Eşitlikte ilk sınıf (`dogruluk` ile aynı)
+                (1..degerler.len()).fold(0, |en, i| if degerler[i] > degerler[en] { i } else { en })
+            };
+            let deger = match adlar.get(sinif) {
+                Some(ad) => Arg::Metin(ad.clone()),
+                None => Arg::Sayi(sinif as f64),
+            };
+            metin.push_str(&deger.metin());
+            metin.push('\n');
+            siniflar.push(deger);
+        }
+        self.son_liste = Some(Arg::Liste(siniflar));
+        Ok(if kontrol_modu {
+            Value::None
+        } else {
+            Value::Text(metin)
+        })
     }
 
     /// `tahmin([[x1, x2], ...])` — her satır bir örnek. Statik analizde yalnızca
@@ -1349,7 +1593,7 @@ impl TurkDil {
                 .map(|k| k.output_size())
                 .find(|&n| n > 0)
                 .unwrap_or(1);
-            self.son_tahmin = Some(vec![vec![0.5; cikti]; satirlar.len()]);
+            self.son_liste = Some(sayi_listesi(vec![vec![0.5; cikti]; satirlar.len()]));
             return Ok(Value::None);
         }
 
@@ -1363,13 +1607,10 @@ impl TurkDil {
             .map_err(|e| TurkError::ShapeMismatch(format!("tahmin: {e}")))?;
         let cikti = model.predict(&x.view())?;
 
-        self.son_tahmin = Some(
-            cikti
-                .rows()
-                .into_iter()
-                .map(|s| s.iter().map(|v| dtype::to_f64(*v)).collect())
-                .collect(),
-        );
+        self.son_liste =
+            Some(sayi_listesi(cikti.rows().into_iter().map(|s| {
+                s.iter().map(|v| dtype::to_f64(*v)).collect::<Vec<_>>()
+            })));
 
         let mut metin = String::new();
         for (girdi_satiri, cikti_satiri) in satirlar.iter().zip(cikti.rows()) {
@@ -1484,13 +1725,8 @@ impl TurkDil {
             }
         }
 
-        let cikti = model.layers.last().map(|k| k.output_size()).unwrap_or(0);
-        let donusum = etiket_uyumu(
-            veri.etiket_sutun_sayisi(),
-            cikti,
-            model.loss_name(),
-            veri.kaynak(),
-        )?;
+        let uyum = VeriUyumu::egitim_icin(model, &veri)?;
+        let donusum = uyum.donusum;
         if let EtiketDonusumu::OneHot(k) = donusum {
             info!("Etiketler sınıf kimliği olarak okunup {k} sınıflı one-hot'a çevriliyor.");
         }
@@ -1520,7 +1756,7 @@ impl TurkDil {
         };
 
         let validation_data = match veri.val_veri() {
-            Some((x, y)) => Some((x.clone(), etiketleri_donustur(y.clone(), donusum)?)),
+            Some((x, y)) => Some(uyum.uygula((x.clone(), y.clone()))?),
             None => None,
         };
 
@@ -1566,12 +1802,12 @@ impl TurkDil {
             }));
         }
 
+        let onceki_hazirlik = model.hazirlik.replace(uyum.hazirlik.clone());
         let history_sonuc = {
             let batch_kaynak = || {
                 veri.epoch_batchleri(batch_boyutu).map(|okuyucu| {
-                    okuyucu.map(move |b| {
-                        b.and_then(|(x, y)| Ok((x, etiketleri_donustur(y, donusum)?)))
-                    })
+                    let uyum = &uyum;
+                    okuyucu.map(move |b| b.and_then(|xy| uyum.uygula(xy)))
                 })
             };
             #[cfg(not(target_arch = "wasm32"))]
@@ -1600,6 +1836,10 @@ impl TurkDil {
         #[cfg(not(target_arch = "wasm32"))]
         if checkpoint_gecici {
             let _ = std::fs::remove_file(&checkpoint_yolu);
+        }
+        if history_sonuc.is_err() && model.egitim.tamamlanan_epoch == 0 {
+            // Eğitim hiç ilerlemedi: sonraki `egit` kendi verisinin ölçeğini kullansın
+            model.hazirlik = onceki_hazirlik;
         }
         let history = history_sonuc?;
         self.son_egitim_epoch = Some(history.epochs_run());
@@ -1770,13 +2010,7 @@ impl TurkDil {
             }
         }
 
-        let cikti = model.layers.last().map(|k| k.output_size()).unwrap_or(0);
-        etiket_uyumu(
-            veri.etiket_sutun_sayisi(),
-            cikti,
-            model.loss_name(),
-            veri.kaynak(),
-        )?;
+        let hazirlik = VeriUyumu::egitim_icin(model, veri)?.hazirlik;
 
         info!(
             "✓ egit() statik kontrol geçti — epoch={}, batch={}, kaynak='{}'{}{}",
@@ -1786,6 +2020,10 @@ impl TurkDil {
             p.sabir.map(|s| format!(", sabir={s}")).unwrap_or_default(),
             if p.devam_et { ", devam_et=true" } else { "" }
         );
+        // Sonraki `tahmin_sinif` ve ölçütler sınıf adlarını bilsin
+        if let Some(model) = &mut self.model {
+            model.hazirlik = Some(hazirlik);
+        }
         Ok(Value::Number(0.0))
     }
 
@@ -1878,6 +2116,8 @@ impl TurkDil {
             if !model.is_compiled() {
                 model.compile_boxed(Box::new(Adam::new(0.001, 0.9, 0.999, 1e-8)));
             }
+            // İçe aktarılan ağırlıklar ham veriyle çalışır; sonradan verilen ölçek uygulanmaz
+            model.hazirlik = Some(Default::default());
             let katman = model.layers.len();
             self.model = Some(model);
             self.harici_model_bekleniyor = false;
@@ -1955,6 +2195,8 @@ impl TurkDil {
             })
             .transpose()?;
 
+        let ayarlar = csv_ayarlari(a)?;
+
         let dosya_yolu = dosya_yolu.ok_or_else(|| {
             TurkError::SyntaxError(
                 "veri_yukle: kaynak dosya belirtilmedi. Örnek: veri_yukle(\"dosya.csv\")".into(),
@@ -1963,7 +2205,7 @@ impl TurkDil {
 
         // WASM / tarayıcı: disk yok — sentetik anahtarlar bellekten yüklenir
         #[cfg(target_arch = "wasm32")]
-        let veri = {
+        let mut veri = {
             let _ = &hedef_kolon;
             let anahtar = dosya_yolu.to_lowercase();
             let bolme_f = bolme.map(dtype::from_f64);
@@ -1994,29 +2236,41 @@ impl TurkDil {
         #[cfg(not(target_arch = "wasm32"))]
         let veri = if let Some(ad) = yerlesik {
             info!("Yerleşik veri seti yükleniyor: '{ad}'");
+            if ayarlar.siniflar.is_some() {
+                return Err(TurkError::ValueError(format!(
+                    "siniflar yalnız CSV dosyalarında kullanılır ('{ad}' yerleşik veri seti)"
+                )));
+            }
             let bolme_f = bolme.map(dtype::from_f64);
-            if ad == "kume" {
+            let mut veri = if ad == "kume" {
                 CsvVeriAkisi::sentetik_kume(bolme_f)?
             } else {
                 CsvVeriAkisi::sentetik_xor(bolme_f)?
-            }
+            };
+            veri.olcekle(ayarlar.olcekle, ayarlar.hedef_olcekle)?;
+            veri
         } else if let Some(tx) = self.egitim_tx.clone() {
             let mut on_satir = move |n: usize| {
                 let _ = tx.send(EgitimIlerleme::Indeksleme { satir: n });
             };
-            CsvVeriAkisi::yeni_bolme_with_progress(
+            CsvVeriAkisi::ayarlarla(
                 &dosya_yolu,
                 hedef_kolon.as_deref(),
                 bolme.map(dtype::from_f64),
+                &ayarlar,
                 Some(&mut on_satir),
             )?
         } else {
-            CsvVeriAkisi::yeni_bolme(
+            CsvVeriAkisi::ayarlarla(
                 &dosya_yolu,
                 hedef_kolon.as_deref(),
                 bolme.map(dtype::from_f64),
+                &ayarlar,
+                None::<fn(usize)>,
             )?
         };
+        #[cfg(target_arch = "wasm32")]
+        veri.olcekle(ayarlar.olcekle, ayarlar.hedef_olcekle)?;
 
         if let Some(tx) = &self.egitim_tx {
             let _ = tx.send(EgitimIlerleme::Durum {
@@ -2037,6 +2291,17 @@ impl TurkDil {
             veri.val_satir_sayisi(),
             bolme.map(|b| format!(", bolme={b}")).unwrap_or_default()
         );
+
+        let siniflar = &veri.hazirlik().siniflar;
+        if !siniflar.is_empty() {
+            info!("Sınıflar: {}", siniflar.join(", "));
+        }
+        if veri.atlanan_satir() > 0 {
+            warn!(
+                "⚠ Boş hücre içeren {} satır atlandı (bos=\"atla\")",
+                veri.atlanan_satir()
+            );
+        }
 
         if veri.ozellik_sayisi() == 784 {
             info!("MNIST boyutu algılandı: 784 özellik (28×28 piksel)");
@@ -2209,6 +2474,10 @@ pub(crate) const VERI_YUKLE_ANAHTARLARI: &[&str] = &[
     "bolme",
     "val_oran",
     "validation",
+    "olcekle",
+    "hedef_olcekle",
+    "bos",
+    "siniflar",
 ];
 pub(crate) const DERLE_ANAHTARLARI: &[&str] = &[
     "optimizer",
@@ -2272,6 +2541,13 @@ pub(crate) const ARGUMANSIZ_KOMUTLAR: &[&str] = &[
     "model_zoo",
     "degerlendir",
     "dogruluk",
+    "kesinlik",
+    "duyarlilik",
+    "f1_skoru",
+    "r2_skoru",
+    "mutlak_hata",
+    "karisiklik_matrisi",
+    "sinif_raporu",
 ];
 
 /// İçerikteki ilk `"..."` değerini döndürür.
@@ -2483,6 +2759,235 @@ enum EtiketDonusumu {
     Ikili,
     /// Seyrek çapraz entropi: etiketler 0..k−1 arası tamsayı sınıf kimliği olmalı.
     Seyrek(usize),
+}
+
+/// Yüklenen verinin modele nasıl verileceği: ölçek, sınıf eşlemesi, etiket biçimi.
+struct VeriUyumu {
+    hazirlik: crate::veri::VeriHazirlik,
+    /// Verideki sınıf kimliği → modeldeki sınıf kimliği (adlar farklı sıradaysa)
+    esleme: Option<Vec<usize>>,
+    donusum: EtiketDonusumu,
+}
+
+impl VeriUyumu {
+    /// Eğitilmiş model kendi ölçeğini ve sınıf sırasını korur; yeni model verininkini alır.
+    fn kur(model: &Sequential, veri: &YukluVeri) -> Result<Self> {
+        let verinin = veri.hazirlik();
+        let mut esleme = None;
+        let hazirlik = match &model.hazirlik {
+            None if model.egitim.tamamlanan_epoch == 0 => verinin.clone(),
+            kayitli => {
+                let mut h = kayitli.clone().unwrap_or_default();
+                if h.siniflar.is_empty() {
+                    h.siniflar = verinin.siniflar.clone();
+                } else if !verinin.siniflar.is_empty() && h.siniflar != verinin.siniflar {
+                    let sira = verinin.siniflar.iter().map(|s| {
+                        h.siniflar.iter().position(|m| m == s).ok_or_else(|| {
+                            TurkError::DataError(format!(
+                                "'{}' içindeki '{s}' sınıfını model tanımıyor; modelin \
+                                 sınıfları: {}",
+                                veri.kaynak(),
+                                h.siniflar.join(", ")
+                            ))
+                        })
+                    });
+                    esleme = Some(sira.collect::<Result<Vec<_>>>()?);
+                }
+                h
+            }
+        };
+        let cikti = model.layers.last().map_or(0, |k| k.output_size());
+        let n = hazirlik.siniflar.len();
+        if n > 0 && cikti > 0 && cikti != n && !(n == 2 && cikti == 1) {
+            return Err(TurkError::ShapeMismatch(format!(
+                "Veride {n} sınıf var ({}), modelin son katmanı {cikti} çıkışlı. Son katmanı \
+                 yogun(..., {n}, \"softmax\") yapın.",
+                hazirlik.siniflar.join(", ")
+            )));
+        }
+        let donusum = etiket_uyumu(
+            veri.etiket_sutun_sayisi(),
+            cikti,
+            model.loss_name(),
+            veri.kaynak(),
+        )?;
+        if hazirlik.hedef.is_some() && donusum != EtiketDonusumu::Yok {
+            return Err(TurkError::ValueError(
+                "hedef_olcekle sayı tahmini içindir: son katman tek çıkışlı, kayıp mse, mae ya \
+                 da huber olmalı. Sınıflandırmada hedef_olcekle kullanmayın."
+                    .into(),
+            ));
+        }
+        Ok(Self {
+            hazirlik,
+            esleme,
+            donusum,
+        })
+    }
+
+    /// [`Self::kur`], eğitimden önce görülmesi gereken uyarılarla.
+    fn egitim_icin(model: &Sequential, veri: &YukluVeri) -> Result<Self> {
+        use crate::aktivasyon::Activation;
+        use crate::veri::OlcekTuru;
+        let uyum = Self::kur(model, veri)?;
+        let (h, v) = (&uyum.hazirlik, veri.hazirlik());
+        if (v.ozellik.is_some() && v.ozellik != h.ozellik)
+            || (v.hedef.is_some() && v.hedef != h.hedef)
+        {
+            warn!(
+                "⚠ Model daha önce başka bir ölçekle eğitilmiş; eğitim o ölçekle sürüyor, \
+                 veri_yukle'deki olcekle kullanılmıyor"
+            );
+        }
+        let standart = h
+            .hedef
+            .as_ref()
+            .is_some_and(|o| o.tur == OlcekTuru::Standart);
+        let dogrusal = model
+            .layers
+            .last()
+            .is_none_or(|k| matches!(k.activation_type(), Activation::Linear));
+        if standart && !dogrusal {
+            warn!(
+                "⚠ hedef_olcekle=\"standart\" negatif hedefler de üretir; son katman doğrusal \
+                 (aktivasyonsuz) olmalı"
+            );
+        }
+        Ok(uyum)
+    }
+
+    fn sinif_cevir(&self, mut y: ndarray::Array2<Float>) -> Result<ndarray::Array2<Float>> {
+        if let Some(e) = &self.esleme {
+            for v in y.iter_mut() {
+                *v = e.get(v.round() as usize).copied().ok_or_else(|| {
+                    TurkError::DataError(format!("Etiket {v} bilinen bir sınıf değil"))
+                })? as Float;
+            }
+        }
+        Ok(y)
+    }
+
+    /// Ham batch'i modelin eğitimde beklediği biçime çevirir.
+    fn uygula(
+        &self,
+        (x, y): (ndarray::Array2<Float>, ndarray::Array2<Float>),
+    ) -> Result<(ndarray::Array2<Float>, ndarray::Array2<Float>)> {
+        let x = match &self.hazirlik.ozellik {
+            Some(o) => o.uygula(&x.view())?,
+            None => x,
+        };
+        let y = match &self.hazirlik.hedef {
+            Some(o) => o.uygula(&y.view())?,
+            None => etiketleri_donustur(self.sinif_cevir(y)?, self.donusum)?,
+        };
+        Ok((x, y))
+    }
+}
+
+/// `olcekle`, `hedef_olcekle`, `bos` ve `siniflar` argümanlarını okur.
+fn csv_ayarlari(a: &Argumanlar) -> Result<crate::veri::CsvAyarlari> {
+    use crate::veri::{BosKurali, CsvAyarlari, OlcekTuru};
+    let hata = |ad: &str, beklenen: &str, d: &Arg| {
+        TurkError::ValueError(format!(
+            "veri_yukle: {ad} {beklenen} olmalı, gelen: {}",
+            d.kaynak()
+        ))
+    };
+    let sade = |d: &Arg| {
+        crate::metin::turkce_kucuk_harf(d.metin().trim())
+            .replace('ı', "i")
+            .replace('ğ', "g")
+    };
+    let olcek = |ad: &str, varsayilan: OlcekTuru| -> Result<Option<OlcekTuru>> {
+        let Some(d) = a.ad(&[ad]) else {
+            return Ok(None);
+        };
+        Ok(match (d, sade(d).as_str()) {
+            (Arg::Mantiksal(b), _) => b.then_some(varsayilan),
+            (_, "evet" | "dogru" | "true") => Some(varsayilan),
+            (_, "hayir" | "yanlis" | "false" | "yok") => None,
+            (_, "standart") => Some(OlcekTuru::Standart),
+            (_, "aralik") => Some(OlcekTuru::Aralik),
+            _ => return Err(hata(ad, "\"standart\", \"aralik\" ya da doğru/yanlış", d)),
+        })
+    };
+    let olcekle = olcek("olcekle", OlcekTuru::Standart)?;
+    let bos = match a.ad(&["bos"]) {
+        None => BosKurali::Hata,
+        Some(d) => match (d, sade(d).as_str()) {
+            (Arg::Sayi(n), _) if n.is_finite() => BosKurali::Sabit(dtype::from_f64(*n)),
+            (_, "hata") => BosKurali::Hata,
+            (_, "atla") => BosKurali::Atla,
+            (_, "ortalama") => BosKurali::Ortalama,
+            (_, "ortanca") => BosKurali::Ortanca,
+            _ => {
+                return Err(hata(
+                    "bos",
+                    "\"ortalama\", \"ortanca\", \"atla\", \"hata\" ya da bir sayı",
+                    d,
+                ))
+            }
+        },
+    };
+    let siniflar = match a.ad(&["siniflar"]) {
+        None => None,
+        Some(Arg::Liste(l)) if l.iter().all(|d| matches!(d, Arg::Metin(_) | Arg::Sayi(_))) => {
+            Some(l.iter().map(|d| d.metin().trim().to_string()).collect())
+        }
+        Some(d) => {
+            return Err(hata(
+                "siniflar",
+                "ad listesi (ör. [\"hayır\", \"evet\"])",
+                d,
+            ))
+        }
+    };
+    Ok(CsvAyarlari {
+        bos,
+        olcekle,
+        hedef_olcekle: olcek("hedef_olcekle", olcekle.unwrap_or(OlcekTuru::Standart))?,
+        siniflar,
+    })
+}
+
+/// Liste değeri: satır satır sayılar.
+fn sayi_listesi(satirlar: impl IntoIterator<Item = Vec<f64>>) -> Arg {
+    Arg::Liste(
+        satirlar
+            .into_iter()
+            .map(|s| Arg::Liste(s.into_iter().map(Arg::Sayi).collect()))
+            .collect(),
+    )
+}
+
+/// İlk sütunu sola, kalanları sağa hizalı metin tablosu.
+fn tablo(satirlar: &[Vec<String>]) -> String {
+    let uzunluk = |s: &String| s.chars().count();
+    let n = satirlar.first().map_or(0, Vec::len);
+    let en: Vec<usize> = (0..n)
+        .map(|j| {
+            satirlar
+                .iter()
+                .filter_map(|s| s.get(j))
+                .map(uzunluk)
+                .max()
+                .unwrap_or(0)
+        })
+        .collect();
+    let mut metin = String::new();
+    for s in satirlar {
+        for (j, h) in s.iter().enumerate() {
+            let bosluk = " ".repeat(en[j] - uzunluk(h));
+            if j == 0 {
+                metin.push_str(&format!("{h}{bosluk}"));
+            } else {
+                metin.push_str(&format!("  {bosluk}{h}"));
+            }
+        }
+        metin.push('\n');
+    }
+    metin.truncate(metin.trim_end().len());
+    metin
 }
 
 /// Veri etiketleri ile modelin çıkış boyutunu ve kayıp fonksiyonunu karşılaştırır.

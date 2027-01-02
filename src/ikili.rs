@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! "TURKIKL\0"  8 bayt imza
-//! u32 LE       biçim sürümü (şu an 1)
+//! u32 LE       biçim sürümü (1; ölçek ya da sınıf adı taşıyan modelde 2)
 //! gövde        serde verisi, aşağıdaki kodlamayla
 //! ```
 //!
@@ -25,8 +25,8 @@ use std::fmt;
 
 /// Dosya başındaki imza.
 pub const IMZA: &[u8; 8] = b"TURKIKL\0";
-/// Bu sürümün yazdığı biçim numarası.
-pub const BICIM_SURUMU: u32 = 1;
+/// Okunan en yeni biçim numarası.
+pub const BICIM_SURUMU: u32 = 2;
 
 /// Kodlama / çözme hatası.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,11 +58,16 @@ fn hata<T>(m: impl Into<String>) -> Sonuc<T> {
     Err(IkiliHata(m.into()))
 }
 
-/// Değeri imza + sürüm başlığıyla birlikte kodlar.
+/// Değeri imza + sürüm başlığıyla (biçim 1) birlikte kodlar.
 pub fn kodla<T: Serialize + ?Sized>(deger: &T) -> Sonuc<Vec<u8>> {
+    kodla_surumlu(deger, 1)
+}
+
+/// [`kodla`], verilen biçim sürümüyle.
+pub fn kodla_surumlu<T: Serialize + ?Sized>(deger: &T, surum: u32) -> Sonuc<Vec<u8>> {
     let mut cikti = Vec::with_capacity(4096);
     cikti.extend_from_slice(IMZA);
-    cikti.extend_from_slice(&BICIM_SURUMU.to_le_bytes());
+    cikti.extend_from_slice(&surum.to_le_bytes());
     govde_kodla(deger, &mut cikti)?;
     Ok(cikti)
 }
