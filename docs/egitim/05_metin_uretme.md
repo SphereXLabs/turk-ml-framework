@@ -125,6 +125,19 @@ sayılar ikisi için de biraz iyimserdir. n-gram sayılarını depoda olmayan ay
 birimler ve aynı bölmeyle ölçtük. Sinir ağlarının üstünlüğü genellikle daha çok veriyle ve uzak
 bağlamın önemli olduğu metinlerde ortaya çıkar.
 
+## LSTM yerine Transformer
+
+`examples/metin_transformer.turk` aynı veriyi iki `transformer` bloğuyla öğrenir. Tek tohumla (42)
+ve 25 epoch ile ölçtük:
+
+| Model | Parametre | `val_loss` | Doğrulama doğruluğu |
+|-------|-----------|------------|---------------------|
+| LSTM (bu ders) | 25.596 | 2,384 | %28,1 |
+| 2 bloklu Transformer | 21.052 | 2,403 | %31,6 |
+
+Tek tohumluk bu farklar küçüktür: bu veride iki model **yaklaşık eşittir**. Transformer'ın
+üstünlüğü de daha çok veri ve daha uzun bağlam ister.
+
 ## Veri seti
 
 `examples/veri/ilceler.txt`: Wikidata'dan alınmış 934 ilçe adı (CC0, resmî liste değildir).

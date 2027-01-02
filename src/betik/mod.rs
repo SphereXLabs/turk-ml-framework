@@ -1077,6 +1077,9 @@ impl Yorumlayici<'_, '_> {
                 {
                     let deger =
                         self.dsl_calistir(ad, ham, argumanlar.as_deref(), *satir, Some(kaynak))?;
+                    if self.dil.canli_yazildi_al() {
+                        return Ok(Akis::Normal);
+                    }
                     (self.gozlemci)(BetikOlay::KomutSonucu {
                         satir: *satir,
                         deger: &deger,

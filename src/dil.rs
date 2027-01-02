@@ -105,6 +105,10 @@ pub struct TurkDil {
     son_egitim_epoch: Option<usize>,
     /// Liste veren son komutun (`tahmin`, `tahmin_sinif`, `karisiklik_matrisi`) sonucu
     son_liste: Option<Arg>,
+    /// `metin_uret(..., canli=evet)` parçalarını gösteren işlev (komut satırı kurar)
+    metin_akisi: Option<fn(&str)>,
+    /// Son komut sonucunu canlı yazdı; yeniden gösterilmez
+    canli_yazildi: bool,
 }
 
 /// Metin modelleri için tokenizer + dizi uzunluğu + sınıf adları.
@@ -137,6 +141,8 @@ impl TurkDil {
             metin_isleyici: None,
             son_egitim_epoch: None,
             son_liste: None,
+            metin_akisi: None,
+            canli_yazildi: false,
         }
     }
 
@@ -206,6 +212,17 @@ impl TurkDil {
         self.aktif_veri = onceki_aktif;
         self.harici_veri_bekleniyor = onceki_harici;
         sonuc
+    }
+
+    /// `metin_uret(..., canli=evet)` metni üretildikçe bu işleve parça parça verir; sonda
+    /// `"\n"` gönderilir. Kurulmazsa `canli` yalnız sonucu döndürür.
+    pub fn metin_akisi_ayarla(&mut self, akis: fn(&str)) {
+        self.metin_akisi = Some(akis);
+    }
+
+    /// Son komut çıktısını zaten canlı yazdı mı? Okununca sıfırlanır.
+    pub(crate) fn canli_yazildi_al(&mut self) -> bool {
+        std::mem::take(&mut self.canli_yazildi)
     }
 
     /// GUI için epoch güncellemelerini gönderen kanal
@@ -370,6 +387,8 @@ impl TurkDil {
         kontrol: bool,
     ) -> Result<Value> {
         let _ = satir_no;
+        // `t = metin_uret(..., canli=evet)` işareti sonraki komuta taşınmasın
+        self.canli_yazildi = false;
         let kontrol_modu = kontrol;
         let ad = match ad {
             "ikili_kaydet" => "modeli_ikili_kaydet",
@@ -1415,6 +1434,18 @@ impl TurkDil {
                     ))
                 })
         })?;
+        let canli = match a.ad(&["canli"]) {
+            None => false,
+            Some(d) if d.metin().eq_ignore_ascii_case("hayir") => false,
+            Some(d) if matches!(d, Arg::Mantiksal(_)) || d.mantiksal() => d.mantiksal(),
+            Some(d) => {
+                return Err(TurkError::ValueError(format!(
+                    "metin_uret: canli evet ya da hayır olmalı, gelen: '{}'",
+                    d.metin()
+                )))
+            }
+        };
+        let akis = self.metin_akisi.filter(|_| canli);
         let isleyici = match &self.metin_isleyici {
             Some(i) => i,
             None if kontrol_modu && self.harici_veri_bekleniyor => {
@@ -1467,6 +1498,20 @@ impl TurkDil {
         }
 
         let mut x = ndarray::Array2::<Float>::zeros((1, isleyici.uzunluk));
+        let mut yazilan = String::new();
+        // Çözülen metin yazılanın devamıysa yalnız yeni kısmı gösterir
+        let mut goster = |kimlikler: &[usize]| {
+            if let Some(akis) = akis {
+                let metin = isleyici.tokenizer.coz(kimlikler);
+                if let Some(yeni) = metin.strip_prefix(yazilan.as_str()) {
+                    if !yeni.is_empty() {
+                        akis(yeni);
+                        yazilan = metin;
+                    }
+                }
+            }
+        };
+        goster(&kimlikler);
         for _ in 0..azami {
             baglam_yaz(&kimlikler, x.row_mut(0));
             let cikti = model.predict(&x.view())?;
@@ -1490,8 +1535,14 @@ impl TurkDil {
                 break;
             }
             kimlikler.push(birim);
+            goster(&kimlikler);
         }
-        Ok(Value::Text(isleyici.tokenizer.coz(&kimlikler)))
+        let metin = isleyici.tokenizer.coz(&kimlikler);
+        if let Some(akis) = akis {
+            akis("\n");
+            self.canli_yazildi = true;
+        }
+        Ok(Value::Text(metin))
     }
 
     /// `sozluk_kaydet("sozluk.json")` — tokenizer, uzunluk ve sınıf adlarını yazar.
@@ -2462,7 +2513,7 @@ pub(crate) const DIL_VERISI_YUKLE_ANAHTARLARI: &[&str] = &[
     "sekans",
     "bolme",
 ];
-pub(crate) const METIN_URET_ANAHTARLARI: &[&str] = &["baslangic", "uzunluk", "sicaklik"];
+pub(crate) const METIN_URET_ANAHTARLARI: &[&str] = &["baslangic", "uzunluk", "sicaklik", "canli"];
 pub(crate) const VERI_YUKLE_ANAHTARLARI: &[&str] = &[
     "kaynak",
     "dosya",
@@ -3656,6 +3707,30 @@ mod tests {
             uret(&mut dil, "metin_uret(\"ki\", sicaklik=0, uzunluk=2)"),
             "kira"
         );
+        // Canlı yazım aynı metni parça parça verir
+        static PARCALAR: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+        assert_eq!(
+            uret(&mut dil, "metin_uret(\"ar\", sicaklik=0, canli=evet)"),
+            "armut"
+        );
+        assert!(!dil.canli_yazildi_al());
+        dil.metin_akisi_ayarla(|p| PARCALAR.lock().unwrap().push(p.to_string()));
+        uret(&mut dil, "metin_uret(\"ar\", sicaklik=0)");
+        assert!(PARCALAR.lock().unwrap().is_empty() && !dil.canli_yazildi_al());
+        uret(&mut dil, "metin_uret(\"ar\", sicaklik=0, canli=evet)");
+        dil.calistir("tohum(1)").unwrap();
+        assert!(!dil.canli_yazildi_al());
+        PARCALAR.lock().unwrap().clear();
+        uret(&mut dil, "metin_uret(\"ar\", sicaklik=0, canli=evet)");
+        assert!(dil.canli_yazildi_al());
+        let parcalar = PARCALAR.lock().unwrap().clone();
+        assert_eq!(parcalar.concat(), "armut\n");
+        assert!(parcalar.len() > 2, "{parcalar:?}");
+        assert!(dil
+            .calistir("metin_uret(\"ar\", canli=belki)")
+            .unwrap_err()
+            .to_string()
+            .contains("canli evet ya da hayır"));
         // Baştan üretim öğrenilen adları verir ve aynı tohumla yinelenir
         let on_ad = |dil: &mut TurkDil| -> Vec<String> {
             dil.calistir("tohum(3)").unwrap();

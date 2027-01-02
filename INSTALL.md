@@ -8,12 +8,16 @@ Kurmadan denemek için: [WASM Playground](https://spherexlabs.github.io/turk-ml-
 |-----|-------|
 | `pip install turk-ml` | En kolayı. Python 3.8+ yeter, Rust gerekmez (Windows, Linux, macOS) |
 | `cargo install --locked turk-ml` | Aynı `turk` komutu, makinenizde derlenir |
-| [Hazır ikililer](https://github.com/SphereXLabs/turk-ml-framework/releases/latest) | Windows ve Linux (x64) |
+| [Hazır ikililer](https://github.com/SphereXLabs/turk-ml-framework/releases/latest) | Windows ve Linux (x64); bir sonraki sürümle macOS (Apple Silicon ve Intel) |
 | Kaynaktan derleme | GPU özellikleri, masaüstü Kokpit ve geliştirme için. Aşağıda anlatılıyor |
 
 Hazır ikiliyi indirdiyseniz 0.5.2'den başlayarak sürüm sayfasındaki `SHA256SUMS` dosyasıyla
 bozulmadığını denetleyebilirsiniz: Linux'ta `sha256sum -c --ignore-missing SHA256SUMS`, Windows'ta
-`Get-FileHash turk-windows-amd64.exe` çıktısını dosyadaki satırla karşılaştırın.
+`Get-FileHash turk-windows-amd64.exe` çıktısını dosyadaki satırla karşılaştırın. macOS dosyasının
+özeti ayrıdır: `shasum -a 256 -c turk-macos-universal.sha256`.
+
+macOS dosyası Apple geliştirici hesabıyla imzalanmadığı için tarayıcıdan indirilince sistem onu
+engelleyebilir. En kolayı `pip install turk-ml` yoludur.
 
 ## Kaynaktan derleme gereksinimleri
 

@@ -327,6 +327,8 @@ pub(super) const KATMAN_ADLARI: &[&str] = &[
     "lstm",
     "gru",
     "dikkat",
+    "transformer",
+    "katman_norm",
 ];
 
 /// `veri_yukle(...)` sonrası etkin veri seti.

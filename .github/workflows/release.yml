@@ -28,8 +28,7 @@ jobs:
           - os: windows-latest
             asset_name: turk-windows-amd64
             gui: true
-          # macOS binary: GitHub macOS runner kuyruğu sık sık Release'i blokluyor.
-          # CI macOS kuyruk iptallerinden kaçınmak için Ubuntu/Windows; macOS artifact sonraki sürümde.
+          # macOS ayrı işte (macos-ikilisi): makine sırası gecikirse sürümü bekletmez
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -138,6 +137,7 @@ jobs:
 
             - Linux (x64): `turk-linux-amd64`
             - Windows (x64): `turk-windows-amd64.exe`, `turk-windows-amd64_gui.exe`
+            - macOS (Apple Silicon ve Intel): `turk-macos-universal` (biraz sonra eklenir)
             - VS Code eklentisi: `turk-dili.vsix`
 
             ## Kurulum
@@ -153,6 +153,35 @@ jobs:
             INSTALL.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # macOS makineleri sık sık gecikir: ikili ayrı derlenir, sürüm sayfasına sonradan eklenir.
+  # Başarısız olursa sürümün geri kalanı etkilenmez; iş yeniden çalıştırılabilir.
+  macos-ikilisi:
+    name: macOS ikilisi
+    permissions:
+      contents: read
+    uses: ./.github/workflows/macos-ikilisi.yml
+
+  macos-yukle:
+    name: macOS ikilisini sürüme ekle
+    needs: [create-release, macos-ikilisi]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos-ikilisi
+          path: dist
+      - name: Özeti denetle ve yükle
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c turk-macos-universal.sha256
+          gh release upload "$GITHUB_REF_NAME" turk-macos-universal turk-macos-universal.sha256 \
+            --repo "$GITHUB_REPOSITORY" --clobber
 
   publish-crate:
     name: Publish to crates.io

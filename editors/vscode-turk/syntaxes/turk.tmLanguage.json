@@ -68,7 +68,7 @@
     },
     "layers": {
       "name": "support.type.layer.turk",
-      "match": "(?<![\\p{L}\\p{N}_])(yogun|dense|dropout|batch_norm|batchnorm|batch_normalization|conv2d|evrim|maxpool|havuz|flatten|duzlestir|gommeli|embedding|gomme|evrisim1d|conv1d|rnn|basit_rnn|lstm|gru|dikkat|oz_dikkat|attention|adam|adamw|sgd|rmsprop)(?=\\s*\\()"
+      "match": "(?<![\\p{L}\\p{N}_])(yogun|dense|transformer|transformer_blok|katman_norm|layer_norm|dropout|batch_norm|batchnorm|batch_normalization|conv2d|evrim|maxpool|havuz|flatten|duzlestir|gommeli|embedding|gomme|evrisim1d|conv1d|rnn|basit_rnn|lstm|gru|dikkat|oz_dikkat|attention|adam|adamw|sgd|rmsprop)(?=\\s*\\()"
     },
     "builtins": {
       "name": "support.function.builtin.turk",

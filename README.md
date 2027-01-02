@@ -381,7 +381,7 @@ Rust API sürümü: [`examples/mnist_classifier.rs`](examples/mnist_classifier.r
 
 Kaynak: `src/lib.rs` re-export’ları + `KatmanKayit::varsayilan()` / `Activation` / `loss`.
 
-### Katmanlar (`src/layer.rs`, `src/cnn.rs`, `src/rnn.rs`, `src/dikkat.rs`)
+### Katmanlar (`src/layer.rs`, `src/cnn.rs`, `src/rnn.rs`, `src/dikkat.rs`, `src/transformer.rs`)
 
 | DSL / Rust | Açıklama |
 |------------|----------|
@@ -392,6 +392,8 @@ Kaynak: `src/lib.rs` re-export’ları + `KatmanKayit::varsayilan()` / `Activati
 | `evrisim1d` / `Conv1D` | 1D evrişim |
 | `rnn` · `lstm` · `gru` / `rnn::Tekrarlayan` | Tekrarlayan katmanlar (BPTT) |
 | `dikkat` / `dikkat::OzDikkat` | Öz-dikkat (çok başlıklı, maskeli olabilir) |
+| `transformer` / `transformer::TransformerBlok` | Transformer bloğu (dikkat, ileri besleme, artık bağlantı, norm) |
+| `katman_norm` / `transformer::KatmanNorm` | Katman normu |
 | `conv2d` / `Conv2D` | 2D evrişim |
 | `maxpool` / `MaxPool2D` | Maksimum havuzlama |
 | `flatten` / `Flatten` | Düzleştirme |
