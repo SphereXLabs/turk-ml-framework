@@ -387,6 +387,8 @@ impl TurkDil {
         kontrol: bool,
     ) -> Result<Value> {
         let _ = satir_no;
+        // `t = metin_uret(..., canli=evet)` işareti sonraki komuta taşınmasın
+        self.canli_yazildi = false;
         let kontrol_modu = kontrol;
         let ad = match ad {
             "ikili_kaydet" => "modeli_ikili_kaydet",
@@ -3715,6 +3717,10 @@ mod tests {
         dil.metin_akisi_ayarla(|p| PARCALAR.lock().unwrap().push(p.to_string()));
         uret(&mut dil, "metin_uret(\"ar\", sicaklik=0)");
         assert!(PARCALAR.lock().unwrap().is_empty() && !dil.canli_yazildi_al());
+        uret(&mut dil, "metin_uret(\"ar\", sicaklik=0, canli=evet)");
+        dil.calistir("tohum(1)").unwrap();
+        assert!(!dil.canli_yazildi_al());
+        PARCALAR.lock().unwrap().clear();
         uret(&mut dil, "metin_uret(\"ar\", sicaklik=0, canli=evet)");
         assert!(dil.canli_yazildi_al());
         let parcalar = PARCALAR.lock().unwrap().clone();

@@ -474,7 +474,7 @@ impl Layer for TransformerBlok {
         let (mut n1, norm1) = norm_ileri(&x.view(), &self.gama1, &self.beta1);
         self.dolguyu_sifirla(&mut n1, &gecerli);
         let n1 = self.duz(n1)?;
-        let dikkat = self.dikkat.forward(&n1.view())?;
+        let dikkat = self.dikkat.ileri(&n1.view(), Some(&gecerli))?;
         let dikkat = self.adimlar(dikkat)?;
         let h = x + carp(&dikkat.view(), &self.wo.view())? + &self.bo;
 
@@ -833,6 +833,24 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Özellikleri eşit bir adım normdan sonra sıfır vektör olur ama dolgu değildir.
+    #[test]
+    fn normda_sifirlanan_adim_dolgu_sayilmaz() {
+        let mut maskesiz = TransformerBlok::new(2, 2, 1, 4, BlokCikisi::Dizi).unwrap();
+        maskesiz.konum = false;
+        let mut maskeli = maskesiz.clone().maske_ile(true);
+        let x = ndarray::array![[1.0, 1.0, 1.0, 3.0]];
+        assert_eq!(
+            maskesiz.forward(&x.view()).unwrap(),
+            maskeli.forward(&x.view()).unwrap()
+        );
+        let g = Array2::ones((1, 4));
+        assert_eq!(
+            maskesiz.backward(&x.view(), &g.view()).unwrap(),
+            maskeli.backward(&x.view(), &g.view()).unwrap()
+        );
     }
 
     /// Ortadaki belirtecin sınıfı, dizinin başındaki belirtece bağlıdır: yalnız dikkatle

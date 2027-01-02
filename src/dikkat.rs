@@ -137,41 +137,14 @@ impl OzDikkat {
     pub fn son_dikkat_agirliklari(&self) -> Option<&[Array2<Float>]> {
         self.onbellek.as_ref().map(|o| o.agirliklar.as_slice())
     }
-}
 
-fn varsayilan_konum() -> bool {
-    true
-}
-
-fn varsayilan_baslik() -> usize {
-    1
-}
-
-/// Vaswani vd. (2017) sinüs/kosinüs konum kodlaması, `(sekans, boyut)`.
-pub fn konum_kodlamasi(sekans: usize, boyut: usize) -> Array2<Float> {
-    Array2::from_shape_fn((sekans, boyut), |(t, i)| {
-        let cift = (i / 2 * 2) as Float;
-        let aci = t as Float / (10000.0 as Float).powf(cift / boyut as Float);
-        if i % 2 == 0 {
-            aci.sin()
-        } else {
-            aci.cos()
-        }
-    })
-}
-
-fn satir_softmax(mut m: Array2<Float>) -> Array2<Float> {
-    for mut satir in m.rows_mut() {
-        let en_buyuk = satir.iter().copied().fold(Float::NEG_INFINITY, Float::max);
-        satir.mapv_inplace(|v| (v - en_buyuk).exp());
-        let toplam = satir.sum();
-        satir.mapv_inplace(|v| v / toplam);
-    }
-    m
-}
-
-impl Layer for OzDikkat {
-    fn forward(&mut self, input: &ArrayView2<Float>) -> Result<Array2<Float>> {
+    /// İleri geçiş. `gecerli` verilirse dolgu adımları girdiden çıkarılmaz: normalize
+    /// edilmiş girdide gerçek bir adım da sıfır vektör olabilir.
+    pub(crate) fn ileri(
+        &mut self,
+        input: &ArrayView2<Float>,
+        gecerli: Option<&[Vec<bool>]>,
+    ) -> Result<Array2<Float>> {
         let beklenen = self.sekans * self.giris;
         if input.ncols() != beklenen {
             return Err(TurkError::ShapeMismatch(format!(
@@ -188,18 +161,20 @@ impl Layer for OzDikkat {
             .into_shape((batch * t, self.giris))
             .map_err(|e| TurkError::ShapeMismatch(format!("Dikkat: {e}")))?;
         // Dolgu adımları konum kodlaması eklenmeden önce belirlenir.
-        let gecerli: Vec<Vec<bool>> = (0..batch)
-            .map(|b| {
-                let adimlar: Vec<bool> = (0..t)
-                    .map(|ti| !self.maske || x.row(b * t + ti).iter().any(|&v| v != 0.0))
-                    .collect();
-                if adimlar.iter().any(|&g| g) {
-                    adimlar
-                } else {
-                    vec![true; t]
-                }
-            })
-            .collect();
+        let gecerli: Vec<Vec<bool>> = gecerli.map(<[_]>::to_vec).unwrap_or_else(|| {
+            (0..batch)
+                .map(|b| {
+                    let adimlar: Vec<bool> = (0..t)
+                        .map(|ti| !self.maske || x.row(b * t + ti).iter().any(|&v| v != 0.0))
+                        .collect();
+                    if adimlar.iter().any(|&g| g) {
+                        adimlar
+                    } else {
+                        vec![true; t]
+                    }
+                })
+                .collect()
+        });
         if self.konum {
             let pe = konum_kodlamasi(t, self.giris);
             for b in 0..batch {
@@ -253,6 +228,43 @@ impl Layer for OzDikkat {
             gecerli,
         });
         Ok(cikti)
+    }
+}
+
+fn varsayilan_konum() -> bool {
+    true
+}
+
+fn varsayilan_baslik() -> usize {
+    1
+}
+
+/// Vaswani vd. (2017) sinüs/kosinüs konum kodlaması, `(sekans, boyut)`.
+pub fn konum_kodlamasi(sekans: usize, boyut: usize) -> Array2<Float> {
+    Array2::from_shape_fn((sekans, boyut), |(t, i)| {
+        let cift = (i / 2 * 2) as Float;
+        let aci = t as Float / (10000.0 as Float).powf(cift / boyut as Float);
+        if i % 2 == 0 {
+            aci.sin()
+        } else {
+            aci.cos()
+        }
+    })
+}
+
+fn satir_softmax(mut m: Array2<Float>) -> Array2<Float> {
+    for mut satir in m.rows_mut() {
+        let en_buyuk = satir.iter().copied().fold(Float::NEG_INFINITY, Float::max);
+        satir.mapv_inplace(|v| (v - en_buyuk).exp());
+        let toplam = satir.sum();
+        satir.mapv_inplace(|v| v / toplam);
+    }
+    m
+}
+
+impl Layer for OzDikkat {
+    fn forward(&mut self, input: &ArrayView2<Float>) -> Result<Array2<Float>> {
+        self.ileri(input, None)
     }
 
     fn backward(
