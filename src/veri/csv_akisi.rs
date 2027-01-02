@@ -965,14 +965,9 @@ impl SinifToplayici {
         if let Some(v) = self.verilen {
             return Ok(v);
         }
-        let adlar: Vec<String> = self.bulunan.into_iter().flatten().collect();
-        if adlar.len() == 1 {
-            return Err(TurkError::DataError(format!(
-                "Hedef sütunda tek bir sınıf var ('{}'); sınıflandırma için en az iki sınıf gerekli.",
-                adlar[0]
-            )));
-        }
-        Ok(adlar)
+        // Tek sınıf burada hata değil: eğitilmiş modeli ölçen bir test dosyası olabilir
+        // (eğitimde `VeriUyumu::kur` denetler)
+        Ok(self.bulunan.into_iter().flatten().collect())
     }
 }
 

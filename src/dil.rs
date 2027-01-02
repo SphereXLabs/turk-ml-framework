@@ -2798,6 +2798,12 @@ impl VeriUyumu {
         };
         let cikti = model.layers.last().map_or(0, |k| k.output_size());
         let n = hazirlik.siniflar.len();
+        if n == 1 {
+            return Err(TurkError::DataError(format!(
+                "Hedef sütunda tek bir sınıf var ('{}'); sınıflandırma için en az iki sınıf gerekli.",
+                hazirlik.siniflar[0]
+            )));
+        }
         if n > 0 && cikti > 0 && cikti != n && !(n == 2 && cikti == 1) {
             return Err(TurkError::ShapeMismatch(format!(
                 "Veride {n} sınıf var ({}), modelin son katmanı {cikti} çıkışlı. Son katmanı \

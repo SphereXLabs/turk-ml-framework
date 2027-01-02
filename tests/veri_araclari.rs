@@ -177,6 +177,29 @@ fn yazili_siniflar() {
          yazdir(m.tahmin_sinif([[0, 5]])[0])"
     ));
     assert_eq!(c, ["1", "çilek"]);
+
+    // Test dosyasında tek sınıf kalsa da ölçülür; eğitimde tek sınıf hatadır
+    let tek = k.yaz("tek.csv", "a,b,tur\n0,5,çilek\n0,5,çilek\n");
+    let c = kos(&format!(
+        "m = yukle(\"{model}\")\nv = veri_yukle(\"{tek}\")\n\
+         yazdir(m.dogruluk(v), m.karisiklik_matrisi(v))"
+    ));
+    assert_eq!(c, ["1 [[0, 0, 0], [0, 0, 0], [0, 0, 2]]"]);
+    let ayni_betikte = format!(
+        "{}t = veri_yukle(\"{tek}\")\nyazdir(m.dogruluk(t))",
+        meyve_modeli(&csv, "")
+    );
+    assert_eq!(kos(&ayni_betikte), ["1"]);
+    dene(&ayni_betikte, true).unwrap();
+    let yok = k.yol("henuz_yok.json");
+    dene(
+        &format!("m = yukle(\"{yok}\")\nv = veri_yukle(\"{tek}\")\nyazdir(m.dogruluk(v))"),
+        true,
+    )
+    .unwrap();
+    let h = hata(&meyve_modeli(&tek, ""));
+    assert!(h.contains("tek bir sınıf var ('çilek')"), "{h}");
+
     let yeni = k.yaz(
         "yeni.csv",
         "a,b,tur\n0,5,muz\n5,0,elma\n0,5,muz\n5,0,elma\n",
