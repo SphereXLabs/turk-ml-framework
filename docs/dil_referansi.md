@@ -251,8 +251,9 @@ mantıksal). Tanımlı olmayan adlar (`relu`, `mse`) ve katman / optimizer çağ
 (`yogun(...)`, `adam(oran)`) olduğu gibi kalır. Sözlük bir komuta argüman olarak verilemez.
 
 Değer döndüren komutlar: `egit` (son kayıp), `degerlendir()` (MSE kaybı),
-`dogruluk()` (0–1 arası oran), `tahmin(...)` (her örnek için modelin çıktılarının listesi:
-`tahmin([[0, 1]])[0][0]`), `model_bilgisi()` (metin).
+`dogruluk()` (0–1 arası oran) ve öteki [ölçütler](#ölçütler), `tahmin(...)` (her örnek için
+modelin çıktılarının listesi: `tahmin([[0, 1]])[0][0]`), `tahmin_sinif(...)` (sınıf adları),
+`yukle(...)` (model), `model_bilgisi()` (metin).
 
 ## Koşullar ve döngüler
 
@@ -634,14 +635,18 @@ sonraki katmanlar giriş boyutunu öncekinden alır.
 | `model.derle(optimizer, kayip="...", cihaz="...")` | `derle(...)` gibi; optimizer verilmezse `Adam` |
 | `model.egit(veri, epoch=50, batch=32, ...)` | `egit(...)` gibi (`sabir`, `kirp`, `plan`, … aynı); `batch` verilmezse 32. Sözlük döndürür: `son_kayip` ve `epoch` (çalışan epoch sayısı; `sabir` ile erken durursa istenenden az olur) |
 | `model.dogruluk(veri)`, `model.degerlendir(veri)` | Doğruluk / kayıp; verinin doğrulama kümesi varsa o kullanılır |
+| `model.kesinlik(veri)`, `duyarlilik`, `f1_skoru`, `karisiklik_matrisi`, `sinif_raporu`, `r2_skoru`, `mutlak_hata` | Bkz. [Ölçütler](#ölçütler) |
+| `model.tahmin_sinif([[...]])` | Her örnek için sınıf adı; verideki sınıflar sayıysa sınıf numarası |
 | `model.tahmin([[...]])` | Her örnek için modelin çıktılarının listesi; `t[0][0]` ilk örneğin ilk çıktısı |
 | `model.kaydet("model.json")` | JSON olarak kaydeder |
+| `m = yukle("model.json")` | Kaydedilmiş modeli değer olarak verir; hemen `m.tahmin(...)` yazılabilir |
 | `model.ozet()` | Katman özeti (metin) |
 | `model.katman_sayisi`, `model.parametre_sayisi` | Sayı |
 
 **Veri:** `veri = veri_yukle(...)` yüklenen veri setini bir değer olarak verir.
 `veri.dogrulama` doğrulama kümesidir (yalnızca `dogruluk` / `degerlendir` ile);
-`veri.kaynak` dosya adı, `veri.ozellik_sayisi` özellik sayısıdır.
+`veri.kaynak` dosya adı, `veri.ozellik_sayisi` özellik sayısı, `veri.siniflar` yazılı sınıf
+adlarıdır (hedef sayıysa boş liste).
 
 Bir modelin yöntemleri yalnızca kendi modelini kullanır: `model_olustur()` ile kurulan
 etkin model ve `veri_yukle(...)` ile etkin olan veri değişmez. Eski komutlar 0.7.x
@@ -660,6 +665,8 @@ verir (`tests/dil_degerleri.rs`).
 | `tahmin([[...], ...])` | Her satırı bir örnek olarak tahmin eder (`tahmin_et` de olur) | `tahmin([[0.0, 1.0], [1.0, 1.0]])` |
 | `degerlendir()` | Doğrulama (yoksa eğitim) kümesinde MSE kaybını döndürür | `k = degerlendir()` |
 | `dogruluk()` | Doğrulama (yoksa eğitim) kümesinde doğruluk oranını döndürür; yalnız sınıflandırmada. Hedef fiyat gibi bir sayıysa hata verir, `degerlendir()` kullanın | `d = dogruluk()` |
+| `tahmin_sinif([[...], ...])` | Her örnek için sınıf adını verir | `tahmin_sinif([[170, 7.5, 0.2]])` |
+| `kesinlik()`, `duyarlilik()`, `f1_skoru()`, `karisiklik_matrisi()`, `sinif_raporu()`, `r2_skoru()`, `mutlak_hata()` | Bkz. [Ölçütler](#ölçütler) | `f = f1_skoru()` |
 | `metin_veri_yukle("dosya.csv" [, anahtarlar])` | Metin sütunundan BPE sözlüğü eğitir, metinleri kimliklere kodlar — bkz. [Türkçe metin](#türkçe-metin-ve-dizi-modelleri) | `metin_veri_yukle("yorumlar.csv", uzunluk=16)` |
 | `tahmin_metin("…" [, "…"])` | Metinleri sınıflandırır, sınıf adı ve olasılığı yazar | `tahmin_metin("çok güzeldi")` |
 | `dil_verisi_yukle("dosya.txt" [, anahtarlar])` | Düz metinden (her satır bir metin) sözlük ve "önceki birimler → sonraki birim" örnekleri kurar — bkz. [Metin üretmek](#metin-üretmek) | `dil_verisi_yukle("adlar.txt", uzunluk=16)` |
@@ -693,6 +700,32 @@ verir (`tests/dil_degerleri.rs`).
 | 1. tırnaklı değer / `kaynak` | CSV yolu ya da yerleşik veri seti adı |
 | `hedef_kolon` / `etiket` | Etiket sütununun adı (varsayılan: son sütun) |
 | `bolme` | Doğrulamaya ayrılacak oran, ör. `0.2` |
+| `olcekle` | Özellik sütunlarını ölçekler: `"standart"` (ortalama 0, sapma 1) ya da `"aralik"` (0–1). `doğru` standarttır |
+| `hedef_olcekle` | Sayı tahmininde hedefi de ölçekler; değerleri `olcekle` ile aynı, `doğru` `olcekle`'nin türünü kullanır |
+| `bos` | Boş hücre kuralı: `"hata"` (varsayılan), `"ortalama"`, `"ortanca"`, `"atla"` (satırı atla) ya da yazılacak bir sayı |
+| `siniflar` | Sınıf adları ve sırası, ör. `["hayır", "evet"]`; verilmezse alfabetik |
+
+**Ölçekleme.** Ölçek yalnız eğitim satırlarından hesaplanır ve modelle birlikte kaydedilir.
+`tahmin` verideki birimlerle çağrılır, sonuç da hedefin biriminde gelir; `degerlendir`,
+`mutlak_hata` ve `r2_skoru` da gerçek birimdedir (`egit`in yazdığı kayıp ölçeklidir).
+Eğitilmiş bir model kendi ölçeğini korur: başka dosyayla eğitmeye devam edince ya da ölçerken
+o dosyanın `olcekle` ayarı kullanılmaz. Hedefi ölçeklenen modelin son katmanı aktivasyonsuz
+olmalıdır. Örnek: [`examples/ev_fiyati.turk`](../examples/ev_fiyati.turk).
+
+```turk
+veri_yukle("evler.csv", hedef="fiyat", bolme=0.2, bos="ortanca", olcekle="standart", hedef_olcekle=doğru)
+```
+
+**Yazılı sınıf adları.** Hedef sütunda yazı varsa (`elma`, `limon`) her farklı ad bir sınıf olur;
+numaralar alfabetik sırayla verilir. Son katman sınıf sayısı kadar çıkışlı olmalıdır (iki sınıfta
+tek çıkışlı `sigmoid` de olur; o zaman ikinci ad pozitif sınıftır, sırayı `siniflar` ile seçin).
+Adlar modelle birlikte saklanır. Özellik sütunları sayı olmalıdır.
+Örnek: [`examples/meyve_siniflari.turk`](../examples/meyve_siniflari.turk).
+
+**Boş hücreler.** `bos` verilince `NA`, `N/A`, `NaN` ve `null` da boş sayılır. Ortalama ve ortanca
+eğitim satırlarından hesaplanır. Hedef sütundaki boşluk doldurulmaz; `"atla"` kullanın.
+
+Çift tırnaklı hücrelerde ayırıcı bulunabilir: `"kara dut, olgun"`.
 
 Yerleşik veri setleri (aynı adlı bir dosya yoksa bellekten üretilir):
 
@@ -738,6 +771,27 @@ yanına yazılır; çağrılmamışsa en iyi ağırlıklar geçici dizinde tutul
 sütunu varsa etiketler 0..k−1 arası sınıf kimliği sayılır ve otomatik one-hot'a çevrilir
 (`seyrek_capraz_entropi` kimliği doğrudan kullanır). Uyuşmayan durumlar hem `turk check`
 hem çalıştırma sırasında açıklayıcı bir hatayla durur.
+
+### Ölçütler
+
+Hepsi doğrulama kümesinde, yoksa eğitim kümesinde ölçer. Komut olarak argümansız, model
+yöntemi olarak veriyle çağrılır: `f1_skoru()`, `model.f1_skoru(veri)`.
+
+| Ölçüt | Anlamı |
+|-------|--------|
+| `dogruluk` | Doğru tahmin oranı |
+| `kesinlik` | "Bu sınıf" denenlerin ne kadarı gerçekten o sınıf |
+| `duyarlilik` | O sınıftan olanların ne kadarı bulundu |
+| `f1_skoru` | Kesinlik ile duyarlılığın harmonik ortalaması |
+| `karisiklik_matrisi` | Liste listesi: satır gerçek sınıf, sütun tahmin (`k[0][1]`: 0 iken 1 denenler) |
+| `sinif_raporu` | Sınıf sınıf kesinlik, duyarlılık, F1 ve örnek sayısı (metin) |
+| `r2_skoru` | Sayı tahmini: 1 kusursuz, 0 hep ortalamayı söylemek kadar iyi, eksi daha kötü |
+| `mutlak_hata` | Sayı tahmini: ortalama mutlak hata, hedefin biriminde |
+| `degerlendir` | Ortalama kare hata |
+
+`kesinlik`, `duyarlilik` ve `f1_skoru` tek çıkışlı modelde ikinci (1 numaralı) sınıf için, çok
+çıkışlı modelde sınıfların eşit ağırlıklı ortalaması olarak hesaplanır. Sınıflandırma ölçütü sayı
+tahmininde, sayı ölçütü sınıflandırmada hata verir.
 
 ## Katmanlar
 

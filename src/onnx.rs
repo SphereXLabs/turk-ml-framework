@@ -36,6 +36,8 @@ pub fn export_onnx(model: &Sequential, path: &str) -> Result<()> {
     if model.layers.is_empty() {
         return Err(TurkError::onnx_error("Boş model dışa aktarılamaz"));
     }
+    let olceksiz = olcegi_katmanlara_isle(model)?;
+    let model = olceksiz.as_ref().unwrap_or(model);
     if protobuf_yolu_mu(path) {
         let baytlar = crate::onnx_proto::disa_aktar(model)?;
         fs::write(path, baytlar).map_err(TurkError::from)?;
@@ -46,6 +48,59 @@ pub fn export_onnx(model: &Sequential, path: &str) -> Result<()> {
         .map_err(|e| TurkError::SerializationError(format!("ONNX serileştirme hatası: {e}")))?;
     fs::write(path, serialized).map_err(TurkError::from)?;
     Ok(())
+}
+
+/// ONNX dosyasında ölçek bilgisi yoktur; `olcekle` ile eğitilen modelde ölçek ilk ve son
+/// yoğun katmanın ağırlıklarına işlenir, böylece dışa aktarılan model de ham birimlerle
+/// çalışır. Ölçek yoksa `None`.
+fn olcegi_katmanlara_isle(model: &Sequential) -> Result<Option<Sequential>> {
+    use crate::aktivasyon::Activation;
+    let Some(h) = &model.hazirlik else {
+        return Ok(None);
+    };
+    if h.ozellik.is_none() && h.hedef.is_none() {
+        return Ok(None);
+    }
+    let mut yeni = model.clone();
+    yeni.hazirlik = None;
+    if let Some(o) = &h.ozellik {
+        let ilk = yeni
+            .layers
+            .first_mut()
+            .filter(|k| k.layer_type() == "Dense")
+            .ok_or_else(|| {
+                TurkError::onnx_error(
+                    "olcekle ile eğitilen model ONNX'e ancak ilk katmanı yoğunsa aktarılabilir",
+                )
+            })?;
+        // (x - k) / b · W = x · (W / b) - k · (W / b)
+        let mut w = ilk.get_weights()?;
+        for (mut satir, b) in w.rows_mut().into_iter().zip(&o.bolen) {
+            satir /= *b;
+        }
+        let kayma = ndarray::Array1::from(o.kaydirma.clone()).dot(&w);
+        ilk.set_biases(&(ilk.get_biases()? - &kayma).view())?;
+        ilk.set_weights(&w.view())?;
+    }
+    if let Some(o) = &h.hedef {
+        let son = yeni
+            .layers
+            .last_mut()
+            .filter(|k| {
+                k.layer_type() == "Dense" && matches!(k.activation_type(), Activation::Linear)
+            })
+            .ok_or_else(|| {
+                TurkError::onnx_error(
+                    "hedef_olcekle ile eğitilen model ONNX'e ancak son katmanı doğrusal yoğunsa \
+                     aktarılabilir",
+                )
+            })?;
+        let bolen = ndarray::Array1::from(o.bolen.clone());
+        let kaydirma = ndarray::Array1::from(o.kaydirma.clone());
+        son.set_weights(&(son.get_weights()? * &bolen).view())?;
+        son.set_biases(&(son.get_biases()? * &bolen + &kaydirma).view())?;
+    }
+    Ok(Some(yeni))
 }
 
 /// TÜRK'ün yazdığı ONNX dosyasını (protobuf ya da JSON) Sequential modele yükler.

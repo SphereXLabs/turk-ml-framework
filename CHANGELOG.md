@@ -39,6 +39,17 @@ Son yayımlanan sürüm [0.5.1]'dir.
   - `rastgele()`, `rastgele(1, 6)`, `rastgele(liste)` (`tohum` ile yinelenir) ve `girdi("Ad: ")`.
   - `turk denetle`, tip denetimi, `turk bicimle` ve VS Code eklentisi bunları tanır. Eklenti
     artık `dene`, `yakala`, `kullan`, `yapı`, `tohum` ve `onnx_ice_aktar`ı da renklendirir.
+- **Veri araçları**: gerçek bir CSV ile başka araç kullanmadan çalışılabilir.
+  - `veri_yukle(..., olcekle="standart")` ve `hedef_olcekle=doğru`: ölçek eğitim satırlarından
+    hesaplanır ve modelle kaydedilir. `tahmin` gerçek birimlerle çağrılır, gerçek birimde sonuç
+    verir. ONNX'e aktarırken ölçek ağırlıklara işlenir.
+  - Hedef sütunda yazılı sınıf adları (`elma`, `limon`); sıra `siniflar=[...]` ile seçilir.
+    `tahmin_sinif(...)` adı verir.
+  - Boş hücreler: `bos="ortalama"`, `"ortanca"`, `"atla"` ya da bir sayı.
+  - Ölçütler: `kesinlik`, `duyarlilik`, `f1_skoru`, `karisiklik_matrisi`, `sinif_raporu`,
+    `r2_skoru`, `mutlak_hata`; hem komut hem model yöntemi.
+  - `m = yukle("model.json")` modeli değer olarak verir.
+  - Örnekler: `examples/ev_fiyati.turk`, `examples/meyve_siniflari.turk`.
 - **Metin üreten model**: `dil_verisi_yukle("dosya.txt")` düz metinden sözlük ve "önceki birimler →
   sonraki birim" örnekleri kurar, `metin_uret("başlangıç", uzunluk=…, sicaklik=…)` eğitilen modele
   metni tamamlatır. Var olan katmanlar yeter; `turk check` son katmanın sözlükle uyumunu denetler.
@@ -50,12 +61,20 @@ Son yayımlanan sürüm [0.5.1]'dir.
 - **`t = model.tahmin(...)` ve `t = tahmin(...)` artık sayı verir** (metin yerine her örnek için
   çıktıların listesi): `t[0][0] > 0.5` yazılabilir. Satır başına yazılan `tahmin(...)` eskisi gibi
   tabloyu gösterir.
+- Yeni ölçüt adları ve `tahmin_sinif` da yerleşiktir; aynı adda kendi işlevi olan betik adı
+  değiştirmelidir.
+- Ölçek ya da sınıf adı taşıyan `ikili_kaydet` dosyaları biçim 2'dir; eski TÜRK sürümleri bunlarda
+  güncelleme ister. Öteki modeller ve eski dosyalar etkilenmez.
 - `rastgele` ve `girdi` yerleşik adlar oldu; aynı adda kendi işlevi olan betik adı değiştirmelidir
   (aynı adlı değişkenler etkilenmez).
 - Rust: `BetikOlay`a `Girdi` eklendi; olayları `match` ile tüketen kod bu dalı işlemelidir.
 
 ### Fixed
 
+- **Ayrı bir test dosyası ölçülebilir**: `bolme` verilmeden yüklenen CSV'de `dogruluk` ve
+  `degerlendir` «bellekte tutulmuyor» hatası veriyordu; artık yalnız 20 milyon hücreyi aşan dosyada.
+- CSV'de çift tırnak içindeki ayırıcı hücreyi bölmüyor.
+- `turk denetle`, `yukle` edilen model dosyası henüz yokken `derle` ve `egit`i hatalı saymıyor.
 - **`dogruluk()` sayı tahmininde yanıltmıyor**: hedef fiyat gibi bir sayı olduğunda kötü bir model
   bile 1 (%100) alıyordu. Artık `degerlendir()`'i öneren bir hata verir. Menteşe kaybında karar
   sınırı 0,5 değil 0'dır.

@@ -1,13 +1,17 @@
 //! Veri yükleme ve akış modülleri — RAM dostu CSV okuma.
 
 mod csv_akisi;
+mod hazirlik;
 /// MNIST indirici — `turk veri mnist` (özellik: `indir`, varsayılan açık)
 #[cfg(all(feature = "indir", not(target_arch = "wasm32")))]
 pub mod mnist;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use csv_akisi::bellek_bol;
-pub use csv_akisi::{csv_semasi_oku, CsvEpochOkuyucu, CsvSemasi, CsvVeriAkisi};
+pub use csv_akisi::{
+    csv_semasi_oku, BosKurali, CsvAyarlari, CsvEpochOkuyucu, CsvSemasi, CsvVeriAkisi,
+};
+pub use hazirlik::{Olcek, OlcekTuru, VeriHazirlik};
 
 /// TÜRK'ün okuyamadığı yaygın veri biçimleri için açıklayıcı hata.
 ///

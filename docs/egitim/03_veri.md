@@ -58,6 +58,11 @@ katman_ekle(yogun(3, 16, "relu"))
 ...
 ```
 
+Boy 1,7, kilo 70 dolayındadır: sütunların büyüklüğü farklıysa `olcekle="standart"` ekleyin,
+eğitim hızlanır ve tahminde yine gerçek değerleri yazarsınız. Boş hücre için `bos="ortanca"`
+verin. Etiket sütunu sayı olmak zorunda değildir; `hasta` / `sağlam` gibi adlar da olur. Tam örnekler:
+[`ev_fiyati.turk`](../../examples/ev_fiyati.turk), [`meyve_siniflari.turk`](../../examples/meyve_siniflari.turk).
+
 İlk katmanın girdi sayısı (burada 3) CSV'deki özellik sütunu sayısıyla aynı olmalıdır;
 `turk check` uyuşmazlığı eğitimden önce söyler.
 

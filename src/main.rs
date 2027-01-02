@@ -420,7 +420,7 @@ fn dosyayi_calistir(dosya_yolu: &str) -> Result<()> {
         BetikOlay::KomutBasliyor { satir, kaynak } => info!("[{satir:>3}] {kaynak}"),
         BetikOlay::KomutSonucu { deger, .. } => deger_yazdir(deger),
         // Betiğin kendi çıktısı olduğu gibi yazılır
-        BetikOlay::Yazdir(metin) => std::println!("  {metin}"),
+        BetikOlay::Yazdir(metin) => std::println!("  {}", metin.replace('\n', "\n  ")),
         BetikOlay::Girdi { istem, cevap } => *cevap = satir_oku(istem),
     });
 
@@ -936,7 +936,7 @@ fn etkisesimli_mod() -> Result<()> {
                 &mut |olay| match olay {
                     BetikOlay::KomutSonucu { deger, .. } => deger_yazdir(deger),
                     // Betiğin kendi çıktısı olduğu gibi yazılır
-                    BetikOlay::Yazdir(metin) => std::println!("  {metin}"),
+                    BetikOlay::Yazdir(metin) => std::println!("  {}", metin.replace('\n', "\n  ")),
                     BetikOlay::Girdi { istem, cevap } => *cevap = satir_oku(istem),
                     BetikOlay::KomutBasliyor { .. } => {}
                 },

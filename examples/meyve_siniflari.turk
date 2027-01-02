@@ -1,0 +1,22 @@
+# Yazılı sınıf adları: "elma", "limon", "portakal" sütunu doğrudan kullanılır.
+#
+# Veri yapaydır (examples/veri/tablo_uret.py).
+# Depo kökünden çalıştırın: turk examples/meyve_siniflari.turk
+
+tohum(7)
+veri = veri_yukle("examples/veri/meyveler.csv", hedef="tur", bolme=0.25, olcekle="standart")
+yazdir("Sınıflar:", veri.siniflar)
+
+model = Model(
+    Katman.Giris(3),
+    Katman.Yogun(12, aktivasyon="relu"),
+    Katman.Yogun(3, aktivasyon="softmax")
+)
+model.derle(Adam(0.02), kayip="capraz_entropi")
+model.egit(veri, epoch=60, batch=16)
+
+yazdir("Doğruluk:", yuvarla(model.dogruluk(veri.dogrulama), 3))
+yazdir("F1:", yuvarla(model.f1_skoru(veri.dogrulama), 3))
+yazdir(model.sinif_raporu(veri.dogrulama))
+yazdir(model.karisiklik_matrisi(veri.dogrulama))
+yazdir(model.tahmin_sinif([[170, 7.5, 0.2], [90, 5.5, 0.55], [195, 7.9, 0.95]]))

@@ -125,6 +125,14 @@ pub const DSL_KOMUTLARI: &[&str] = &[
     "sozluk_yukle",
     "degerlendir",
     "dogruluk",
+    "kesinlik",
+    "duyarlilik",
+    "f1_skoru",
+    "karisiklik_matrisi",
+    "sinif_raporu",
+    "r2_skoru",
+    "mutlak_hata",
+    "tahmin_sinif",
     "model_bilgisi",
     "cihaz_bilgisi",
     "cihazlar",
@@ -1826,10 +1834,20 @@ impl Yorumlayici<'_, '_> {
                     // `veri = veri_yukle(...)`: yüklenen veri bir değer olur
                     return Ok(nesne::veri_degeri(self.dil, Some(&Arg::Metin(ham.clone()))));
                 }
-                if matches!(ad.as_str(), "tahmin" | "tahmin_et") {
+                if matches!(
+                    ad.as_str(),
+                    "yukle" | "modeli_ikili_yukle" | "ikili_yukle" | "onnx_ice_aktar"
+                ) {
+                    // `m = yukle(...)`: yüklenen model bir değer olur
+                    return Ok(nesne::yuklenen_model(self.dil));
+                }
+                if matches!(
+                    ad.as_str(),
+                    "tahmin" | "tahmin_et" | "tahmin_sinif" | "karisiklik_matrisi"
+                ) {
                     // `t = tahmin(...)`: sayılarla hesap yapılabilsin
-                    if let Some(t) = self.dil.son_tahmin_al() {
-                        return Ok(nesne::tahmin_degeri(t));
+                    if let Some(t) = self.dil.son_liste_al() {
+                        return Ok(nesne::liste_degeri(t));
                     }
                 }
                 Deger::from(&deger)
@@ -4768,8 +4786,8 @@ yazdir(uzunluk(tahmin(girdiler)) > 0)
                 }
             },
         )
-        .unwrap_err();
-        // egit derlenmemiş model için hata verir; ondan önceki komutlar geçti
+        // `veri/m.json` diskte yok: denetim modele bağlı egit'i uyarıyla geçer
+        .unwrap();
         assert_eq!(komutlar.len(), 5, "{komutlar:?}");
     }
 

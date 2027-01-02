@@ -921,7 +921,7 @@ impl Denetci {
                     );
                 }
             }
-            "dogruluk" | "degerlendir" | "tahmin" | "kaydet" | "ozet" => {
+            k if nesne::MODEL_YONTEMLERI.contains(&k) => {
                 let beklenen = usize::from(katli != "ozet");
                 if n != beklenen {
                     self.bildir(

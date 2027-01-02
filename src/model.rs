@@ -12,6 +12,7 @@ use crate::rastgele::uretec;
 use crate::utils::stack_selected_rows;
 use crate::utils::tensor_ops;
 use crate::utils::validate_tensor_shapes;
+use crate::veri::VeriHazirlik;
 use crate::zamanlayici::{EgitimDurumu, OgrenmePlani};
 use log::{debug, info, warn};
 use ndarray::{Array2, ArrayView2};
@@ -440,6 +441,10 @@ pub struct Sequential {
     pub son_gradyan_normu: Option<Float>,
     /// Eğitim ilerlemesi ve öğrenme oranı planı (model dosyasına yazılır).
     pub egitim: EgitimDurumu,
+    /// Modelin eğitildiği verinin ölçeği ve sınıf adları. [`Self::predict`] ve
+    /// [`Self::evaluate`] ham birimlerle çalışır: girdiyi ölçekler, çıktıyı hedefin
+    /// birimine çevirir. [`Self::forward`] ve `fit*` ölçeklenmiş veri bekler.
+    pub hazirlik: Option<VeriHazirlik>,
 }
 
 /// Sequential için manuel Clone uygulaması
@@ -460,6 +465,7 @@ impl Clone for Sequential {
             gradyan_kirpma: self.gradyan_kirpma,
             son_gradyan_normu: self.son_gradyan_normu,
             egitim: self.egitim.clone(),
+            hazirlik: self.hazirlik.clone(),
         }
     }
 }
@@ -507,6 +513,53 @@ struct ModelData {
     /// Tamamlanan epoch, temel öğrenme oranı ve plan (şema 1.2).
     #[serde(default)]
     egitim: Option<EgitimDurumu>,
+    /// Ölçek ve sınıf adları (şema 1.3).
+    #[serde(default)]
+    hazirlik: Option<VeriHazirlik>,
+}
+
+/// Şema 1.2 ikili dosyaları (`hazirlik` alanı yok).
+#[derive(Debug, Serialize, Deserialize)]
+struct ModelDataV4 {
+    layers: Vec<LayerData>,
+    optimizer_type: String,
+    optimizer_params: OptimizerParams,
+    schema_version: String,
+    cihaz: String,
+    kayip: Option<String>,
+    optimizer_durumu: Option<OptimizerKaydi>,
+    egitim: Option<EgitimDurumu>,
+}
+
+impl From<ModelData> for ModelDataV4 {
+    fn from(m: ModelData) -> Self {
+        ModelDataV4 {
+            layers: m.layers,
+            optimizer_type: m.optimizer_type,
+            optimizer_params: m.optimizer_params,
+            schema_version: m.schema_version,
+            cihaz: m.cihaz,
+            kayip: m.kayip,
+            optimizer_durumu: m.optimizer_durumu,
+            egitim: m.egitim,
+        }
+    }
+}
+
+impl From<ModelDataV4> for ModelData {
+    fn from(e: ModelDataV4) -> Self {
+        ModelData {
+            layers: e.layers,
+            optimizer_type: e.optimizer_type,
+            optimizer_params: e.optimizer_params,
+            schema_version: e.schema_version,
+            cihaz: e.cihaz,
+            kayip: e.kayip,
+            optimizer_durumu: e.optimizer_durumu,
+            egitim: e.egitim,
+            hazirlik: None,
+        }
+    }
 }
 
 /// Şema 1.1 bincode dosyaları (`egitim` alanı yok).
@@ -532,6 +585,7 @@ impl From<ModelDataV3> for ModelData {
             kayip: e.kayip,
             optimizer_durumu: e.optimizer_durumu,
             egitim: None,
+            hazirlik: None,
         }
     }
 }
@@ -558,6 +612,7 @@ impl From<ModelDataV2> for ModelData {
             kayip: e.kayip,
             optimizer_durumu: None,
             egitim: None,
+            hazirlik: None,
         }
     }
 }
@@ -584,6 +639,7 @@ impl From<ModelDataEski> for ModelData {
             kayip: None,
             optimizer_durumu: None,
             egitim: None,
+            hazirlik: None,
         }
     }
 }
@@ -611,7 +667,8 @@ fn kayip_sonlu_mu(kayip: Float) -> Result<()> {
     } else {
         Err(TurkError::RuntimeError(format!(
             "Eğitim ıraksadı: kayıp {kayip} oldu. Öğrenme oranını düşürün \
-             (ör. adam(0.001)) ya da girdileri ölçekleyin (0–1 aralığı)."
+             (ör. adam(0.001)) ya da veriyi ölçekleyin: veri_yukle(..., olcekle=\"standart\"), \
+             sayı tahmininde ayrıca hedef_olcekle=doğru."
         )))
     }
 }
@@ -645,6 +702,7 @@ impl Sequential {
             gradyan_kirpma: None,
             son_gradyan_normu: None,
             egitim: EgitimDurumu::default(),
+            hazirlik: None,
         }
     }
 
@@ -1172,15 +1230,23 @@ impl Sequential {
             layers: layer_data,
             optimizer_type,
             optimizer_params,
-            schema_version: "1.2".to_string(),
+            schema_version: "1.3".to_string(),
             cihaz: self.cihaz.kisa().to_string(),
             kayip: self.loss.as_ref().map(|l| l.name().to_string()),
             optimizer_durumu,
             egitim: Some(self.egitim.clone()),
+            // Eğitilmiş modelde boş hazırlık, alanın hiç olmamasıyla aynı anlama gelir
+            hazirlik: self
+                .hazirlik
+                .clone()
+                .filter(|h| *h != VeriHazirlik::default() || self.egitim.tamamlanan_epoch == 0),
         })
     }
 
     fn apply_model_data(&mut self, model_data: ModelData) -> Result<()> {
+        if let Some(h) = &model_data.hazirlik {
+            h.denetle()?;
+        }
         self.layers.clear();
         self.optimizer = None;
         self.loss = None;
@@ -1261,6 +1327,15 @@ impl Sequential {
             }
         }
         self.compile_boxed(optimizer);
+        // Eğitilmiş bir modelin dosyasında ölçek yoksa ham veriyle eğitilmiştir; sonradan
+        // yüklenen verinin ölçeği ona uygulanmamalı
+        let egitilmis = model_data
+            .egitim
+            .as_ref()
+            .is_none_or(|e| e.tamamlanan_epoch > 0);
+        self.hazirlik = model_data
+            .hazirlik
+            .or_else(|| egitilmis.then(VeriHazirlik::default));
         self.egitim = model_data.egitim.unwrap_or_default();
         Ok(())
     }
@@ -1275,7 +1350,13 @@ impl Sequential {
     /// Düzen: [`crate::ikili`].
     pub fn to_ikili_bytes(&self) -> Result<Vec<u8>> {
         let model_data = self.collect_model_data()?;
-        crate::ikili::kodla(&model_data)
+        // Yeni alan kullanılmıyorsa eski TÜRK sürümlerinin de açtığı biçim 1 yazılır
+        let baytlar = if model_data.hazirlik.is_none() {
+            crate::ikili::kodla(&ModelDataV4::from(model_data))
+        } else {
+            crate::ikili::kodla_surumlu(&model_data, 2)
+        };
+        baytlar
             .map_err(|e| TurkError::serialization_error(&format!("ikili serileştirme hatası: {e}")))
     }
 
@@ -1320,9 +1401,14 @@ impl Sequential {
             TurkError::deserialization_error(&format!("ikili model yükleme hatası: {e}"))
         };
         let model_data: ModelData = match crate::ikili::govdeyi_ayir(bytes).map_err(hata)? {
+            // Biçim 1'de `hazirlik` alanı yoktur. Düzen sürüm numarasından seçilir: deneyerek
+            // seçmek, son baytı kesik bir biçim 2 dosyasını geçerli sayardı.
+            Some(govde) if bytes[8..12] == 1u32.to_le_bytes() => {
+                govde_coz::<ModelDataV4>(govde).map_err(hata)?.into()
+            }
             Some(govde) => govde_coz(govde).map_err(hata)?,
-            None => match govde_coz::<ModelData>(bytes) {
-                Ok(m) => m,
+            None => match govde_coz::<ModelDataV4>(bytes) {
+                Ok(m) => m.into(),
                 Err(e) => govde_coz::<ModelDataV3>(bytes)
                     .map(ModelData::from)
                     .or_else(|_| govde_coz::<ModelDataV2>(bytes).map(ModelData::from))
@@ -1973,9 +2059,26 @@ impl Sequential {
     /// Model çıktısı
     pub fn predict<'a>(&mut self, x: &'a ArrayView2<'a, Float>) -> Result<Array2<Float>> {
         self.set_training_mode(false);
-        let out = self.cikarim_ileri(x);
+        let out = self.ham_cikarim(x);
         self.set_training_mode(true);
         out
+    }
+
+    /// Ham birimlerle çıkarım: girdi [`Self::hazirlik`] ile ölçeklenir, çıktı hedefin
+    /// birimine çevrilir.
+    fn ham_cikarim<'a>(&mut self, x: &'a ArrayView2<'a, Float>) -> Result<Array2<Float>> {
+        let (ozellik, hedef) = match &self.hazirlik {
+            Some(h) => (h.ozellik.clone(), h.hedef.clone()),
+            None => (None, None),
+        };
+        let cikti = match ozellik {
+            Some(o) => self.cikarim_ileri(&o.uygula(x)?.view())?,
+            None => self.cikarim_ileri(x)?,
+        };
+        match hedef {
+            Some(h) => h.geri_al(&cikti.view()),
+            None => Ok(cikti),
+        }
     }
 
     /// Çıkarım ileri geçişi (çağıran eğitim modunu kapatmış olmalı).
@@ -2054,7 +2157,7 @@ impl Sequential {
     ) -> Result<Float> {
         self.set_training_mode(false);
         let sonuc = (|| {
-            let y_pred = self.cikarim_ileri(x_val)?;
+            let y_pred = self.ham_cikarim(x_val)?;
             tensor_ops::mse(&y_val.view(), &y_pred.view())
         })();
         self.set_training_mode(true);
@@ -2765,6 +2868,20 @@ mod tests {
         let mut b = Sequential::new();
         b.load_from_ikili_bytes(&ikili).unwrap();
         assert_eq!(b.loss_name(), "binary_crossentropy");
+
+        // Ölçek ve sınıf adı yokken eski sürümlerin açtığı biçim 1, varken biçim 2 yazılır
+        assert_eq!(ikili[8..12], 1u32.to_le_bytes());
+        m.hazirlik = Some(VeriHazirlik {
+            siniflar: vec!["hayır".into(), "evet".into()],
+            ..Default::default()
+        });
+        let ikili = m.to_ikili_bytes().unwrap();
+        assert_eq!(ikili[8..12], 2u32.to_le_bytes());
+        for n in [ikili.len() - 1, ikili.len() - 40] {
+            assert!(b.load_from_ikili_bytes(&ikili[..n]).is_err());
+        }
+        b.load_from_ikili_bytes(&ikili).unwrap();
+        assert_eq!(b.hazirlik, m.hazirlik);
 
         // Eski (kayip alanı olmayan) bincode dosyaları hâlâ okunur
         let v = m.collect_model_data().unwrap();

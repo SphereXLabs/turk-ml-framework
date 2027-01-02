@@ -345,14 +345,22 @@ pub fn veri_degeri(dil: &TurkDil, kaynak: Option<&Arg>) -> Deger {
     }
 }
 
-/// Tahmin sonucu: her örnek için modelin çıktılarının listesi.
-pub fn tahmin_degeri(satirlar: Vec<Vec<f64>>) -> Deger {
-    Deger::Liste(
-        satirlar
-            .into_iter()
-            .map(|s| Deger::Liste(s.into_iter().map(Deger::Sayi).collect()))
-            .collect(),
-    )
+/// `yukle(...)` sonrası etkin modelin kopyası. Statik analizde dosya yoksa model boştur
+/// ve yöntemleri denetlenmez.
+pub fn yuklenen_model(dil: &TurkDil) -> Deger {
+    Deger::Model(Nesne(Rc::new(ModelNesnesi {
+        model: RefCell::new(dil.model.clone()),
+        kaydet_yolu: RefCell::new(None),
+    })))
+}
+
+/// Komutların liste sonucu (`tahmin`, `tahmin_sinif`, `karisiklik_matrisi`).
+pub fn liste_degeri(a: Arg) -> Deger {
+    match a {
+        Arg::Liste(l) => Deger::Liste(l.into_iter().map(liste_degeri).collect()),
+        Arg::Sayi(n) => Deger::Sayi(n),
+        diger => Deger::Metin(diger.metin()),
+    }
 }
 
 // ─── Özellikler ve yöntemler ────────────────────────────────────────────────
@@ -362,6 +370,14 @@ pub fn uye(nesne: &Deger, ad: &str, satir: usize) -> Option<Result<Deger>> {
     let katli = katla(ad);
     Some(match nesne {
         Deger::Veri(v) => match katli.as_str() {
+            "siniflar" => Ok(Deger::Liste(
+                v.veri
+                    .iter()
+                    .flat_map(|d| &d.hazirlik().siniflar)
+                    .cloned()
+                    .map(Deger::Metin)
+                    .collect(),
+            )),
             "dogrulama" => {
                 let var = v.veri.as_ref().is_none_or(|d| d.val_veri().is_some());
                 if var {
@@ -389,7 +405,9 @@ pub fn uye(nesne: &Deger, ad: &str, satir: usize) -> Option<Result<Deger>> {
         Deger::Model(m) => {
             let model = m.model.borrow();
             let Some(s) = model.as_ref() else {
-                return Some(Err(hata(satir, "Model boş")));
+                // Statik analiz: `yukle` edilen dosya henüz yok
+                return matches!(katli.as_str(), "katman_sayisi" | "parametre_sayisi")
+                    .then_some(Ok(Deger::Sayi(0.0)));
             };
             match katli.as_str() {
                 "katman_sayisi" => Ok(Deger::Sayi(s.layers.len() as f64)),
@@ -403,8 +421,7 @@ pub fn uye(nesne: &Deger, ad: &str, satir: usize) -> Option<Result<Deger>> {
     })
 }
 
-/// Model yöntemleri: `derle`, `egit`, `dogruluk`, `degerlendir`, `tahmin`,
-/// `kaydet`, `ozet`.
+/// Model yöntemleri; adları [`MODEL_YONTEMLERI`]'nde.
 pub fn model_yontemi(
     dil: &mut TurkDil,
     m: &ModelNesnesi,
@@ -428,6 +445,7 @@ pub fn model_yontemi(
      -> Result<Value> {
         let model = m.model.borrow_mut().take();
         let yol = m.kaydet_yolu.borrow_mut().take();
+        let onceki_bekleyen = dil.model_bekleniyor_ayarla(kontrol && model.is_none());
         let (onceki_model, onceki_yol) = dil.model_degistir(model, yol);
         let sonuc = match veri {
             Some(v) => dil.veri_ile(v.veri.as_ref().map(|d| (v.isim.as_str(), d)), |dil| {
@@ -436,6 +454,7 @@ pub fn model_yontemi(
             None => dil.argumanli_komut(komut, a, satir, kontrol),
         };
         let (model, yol) = dil.model_degistir(onceki_model, onceki_yol);
+        dil.model_bekleniyor_ayarla(onceki_bekleyen);
         *m.model.borrow_mut() = model;
         *m.kaydet_yolu.borrow_mut() = yol;
         sonuc
@@ -517,7 +536,8 @@ pub fn model_yontemi(
                 ),
             ]))
         }
-        "dogruluk" | "degerlendir" => {
+        "dogruluk" | "degerlendir" | "kesinlik" | "duyarlilik" | "f1_skoru"
+        | "karisiklik_matrisi" | "sinif_raporu" | "r2_skoru" | "mutlak_hata" => {
             let v = veri_al(0, false)?;
             if konumsal.len() > 1 || !adlandirilmis.is_empty() {
                 return Err(tip_hatasi(
@@ -525,19 +545,14 @@ pub fn model_yontemi(
                     format!("model.{ad}(veri) tek argüman alır"),
                 ));
             }
-            let komut = if katli == "dogruluk" {
-                "dogruluk"
-            } else {
-                "degerlendir"
-            };
-            Ok(sayi_ya_da_yok(calistir(
-                dil,
-                komut,
-                &Argumanlar::default(),
-                Some(&v),
-            )?))
+            dil.son_liste_al();
+            let deger = calistir(dil, &katli, &Argumanlar::default(), Some(&v))?;
+            Ok(match dil.son_liste_al() {
+                Some(l) => liste_degeri(l),
+                None => sayi_ya_da_yok(deger),
+            })
         }
-        "tahmin" | "kaydet" => {
+        "tahmin" | "tahmin_sinif" | "kaydet" => {
             if konumsal.len() != 1 || !adlandirilmis.is_empty() {
                 return Err(tip_hatasi(
                     satir,
@@ -548,10 +563,10 @@ pub fn model_yontemi(
                 konumsal: vec![arg(&konumsal[0], satir)?],
                 adlandirilmis: Vec::new(),
             };
-            dil.son_tahmin_al();
+            dil.son_liste_al();
             let deger = calistir(dil, &katli, &a, None)?;
-            Ok(match dil.son_tahmin_al() {
-                Some(t) => tahmin_degeri(t),
+            Ok(match dil.son_liste_al() {
+                Some(t) => liste_degeri(t),
                 None => Deger::from(&deger),
             })
         }
@@ -580,7 +595,15 @@ pub(super) const MODEL_YONTEMLERI: &[&str] = &[
     "egit",
     "dogruluk",
     "degerlendir",
+    "kesinlik",
+    "duyarlilik",
+    "f1_skoru",
+    "karisiklik_matrisi",
+    "sinif_raporu",
+    "r2_skoru",
+    "mutlak_hata",
     "tahmin",
+    "tahmin_sinif",
     "kaydet",
     "ozet",
 ];

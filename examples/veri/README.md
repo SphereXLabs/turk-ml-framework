@@ -30,6 +30,16 @@ Veri seti küçüktür ve gösterim amaçlıdır; gerçek bir duygu analizi mode
 binlerce gerçek yorum gerekir. 60 bin gerçek film yorumuyla eğitilen örnek:
 [`examples/duygu_film.turk`](../duygu_film.turk), verisi [`data/duygu_film/`](../../data/duygu_film/README.md).
 
+## `evler.csv` ve `meyveler.csv` — yapay tablolar
+
+`tablo_uret.py` ile üretilir (sabit tohum); gerçek ilan ya da ölçüm değildir.
+
+- `evler.csv` (400 satır): metrekare, oda, bina yaşı, kat, merkeze uzaklık → `fiyat` (TL).
+  Bazı satırlarda bina yaşı ya da kat bilerek boştur. Örnek:
+  [`examples/ev_fiyati.turk`](../ev_fiyati.turk).
+- `meyveler.csv` (180 satır): ağırlık, çap, renk → `tur` (`elma`, `limon`, `portakal`). Örnek:
+  [`examples/meyve_siniflari.turk`](../meyve_siniflari.turk).
+
 ## `ilceler.txt` — Türkiye'deki ilçe adları (934 ad)
 
 Her satırda bir ad. [Ders 5](../../docs/egitim/05_metin_uretme.md) bu adlarla metin üreten küçük

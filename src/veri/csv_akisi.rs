@@ -10,14 +10,53 @@ use crate::rastgele::uretec;
 use ndarray::Array2;
 use rand::seq::SliceRandom;
 
+use super::hazirlik::{olcek_kur, OlcekTuru, SutunOzeti, VeriHazirlik};
 use crate::dtype::Float;
 use crate::error::{Result, TurkError};
+
+/// Boş hücrelere uygulanacak kural (`veri_yukle(..., bos=...)`). `Hata` dışında `NA`,
+/// `N/A`, `NaN` ve `null` da boş sayılır. Hedef sütundaki boş hücre doldurulmaz.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum BosKurali {
+    /// Boş hücre hatadır (varsayılan)
+    #[default]
+    Hata,
+    /// Boş hücre içeren satır atlanır
+    Atla,
+    /// Sütunun eğitim satırlarındaki ortalaması yazılır
+    Ortalama,
+    /// Sütunun eğitim satırlarındaki ortancası yazılır
+    Ortanca,
+    /// Verilen sayı yazılır
+    Sabit(Float),
+}
+
+/// `veri_yukle` hazırlık ayarları.
+#[derive(Debug, Clone, Default)]
+pub struct CsvAyarlari {
+    pub bos: BosKurali,
+    /// Özellik sütunlarını ölçekle
+    pub olcekle: Option<OlcekTuru>,
+    /// Hedefi ölçekle (sayı tahmini)
+    pub hedef_olcekle: Option<OlcekTuru>,
+    /// Sınıf adları ve sırası; verilmezse yazılı etiketler alfabetik sıralanır
+    pub siniflar: Option<Vec<String>>,
+}
 
 /// Her veri satırının dosyadaki byte ofseti.
 #[derive(Debug, Clone)]
 pub struct CsvSatirIndeksi {
     pub satir_ofsetleri: Vec<u64>,
     pub toplam_satir: usize,
+    /// Satırların dosyadaki sıra numaraları; yalnız satır atlandıysa (`bos="atla"`) dolu
+    satir_nolari: Vec<usize>,
+}
+
+impl CsvSatirIndeksi {
+    /// `idx`. kaydın 1'den başlayan veri satırı numarası (hata mesajları için).
+    fn satir_no(&self, idx: usize) -> usize {
+        self.satir_nolari.get(idx).copied().unwrap_or(idx + 1)
+    }
 }
 
 /// CSV dosyasının şeması (başlık analizi sonrası sabit metadata).
@@ -34,6 +73,11 @@ pub struct CsvSemasi {
     pub indeks: CsvSatirIndeksi,
     /// Eğitimde kullanılacak satır indeksleri (0..toplam_satir aralığından).
     pub egitim_satirlari: Vec<usize>,
+    /// Hedef sütundaki yazılı sınıf adları (kimlik sırasıyla); hedef sayıysa boş.
+    pub siniflar: Vec<String>,
+    bos: BosKurali,
+    /// Boş hücreye yazılacak değer, sütun başına; hesaplanana kadar boştur
+    doldurma: Vec<Float>,
 }
 
 /// Diskten batch batch okuyan veri kaynağı.
@@ -45,6 +89,8 @@ pub struct CsvVeriAkisi {
     pub bolme_orani: Option<Float>,
     /// Bellek içi eğitim verisi (WASM / sentetik). Set ise disk okunmaz.
     egitim_onbellek: Option<(Array2<Float>, Array2<Float>)>,
+    /// Ölçek ve sınıf adları. Batch'ler ham verilir; ölçeği uygulamak modele düşer.
+    hazirlik: VeriHazirlik,
 }
 
 impl CsvVeriAkisi {
@@ -67,6 +113,26 @@ impl CsvVeriAkisi {
         dosya_yolu: &str,
         hedef_kolon: Option<&str>,
         bolme_orani: Option<Float>,
+        on_satir: Option<F>,
+    ) -> Result<Self>
+    where
+        F: FnMut(usize),
+    {
+        Self::ayarlarla(
+            dosya_yolu,
+            hedef_kolon,
+            bolme_orani,
+            &CsvAyarlari::default(),
+            on_satir,
+        )
+    }
+
+    /// Boş hücre kuralı, ölçekleme ve sınıf adlarıyla yükler.
+    pub fn ayarlarla<F>(
+        dosya_yolu: &str,
+        hedef_kolon: Option<&str>,
+        bolme_orani: Option<Float>,
+        ayarlar: &CsvAyarlari,
         mut on_satir: Option<F>,
     ) -> Result<Self>
     where
@@ -80,12 +146,14 @@ impl CsvVeriAkisi {
             }
         }
 
-        let (mut sema, indeks) = csv_semasi_ve_indeks(dosya_yolu, hedef_kolon, &mut on_satir)?;
+        let (mut sema, indeks) =
+            csv_semasi_ve_indeks(dosya_yolu, hedef_kolon, ayarlar, &mut on_satir)?;
 
         let (egitim_satirlari, val_satirlari) = satir_bol(&indeks, bolme_orani);
 
         sema.indeks = indeks;
-        sema.egitim_satirlari = egitim_satirlari.clone();
+        sema.egitim_satirlari = egitim_satirlari;
+        doldurma_hesapla(&mut sema)?;
 
         let val_onbellek = if val_satirlari.is_empty() {
             None
@@ -96,12 +164,69 @@ impl CsvVeriAkisi {
             Some(satirlari_oku(&sema, &val_satirlari)?)
         };
 
-        Ok(Self {
+        let mut akis = Self {
+            hazirlik: VeriHazirlik {
+                siniflar: sema.siniflar.clone(),
+                ..Default::default()
+            },
             sema,
             val_onbellek,
             bolme_orani,
             egitim_onbellek: None,
-        })
+        };
+        akis.olcekle(ayarlar.olcekle, ayarlar.hedef_olcekle)?;
+        Ok(akis)
+    }
+
+    /// Ölçekleri eğitim satırlarından öğrenir; doğrulama satırları hesaba katılmaz.
+    pub fn olcekle(&mut self, ozellik: Option<OlcekTuru>, hedef: Option<OlcekTuru>) -> Result<()> {
+        if hedef.is_some() && !self.sema.siniflar.is_empty() {
+            return Err(TurkError::ValueError(
+                "hedef_olcekle sayı tahmini içindir; hedef sütun sınıf adları içeriyor".into(),
+            ));
+        }
+        if ozellik.is_none() && hedef.is_none() {
+            return Ok(());
+        }
+        let mut x_ozet = vec![SutunOzeti::yeni(); self.sema.ozellik_sayisi];
+        let mut y_ozet = vec![SutunOzeti::yeni(); self.etiket_sutun_sayisi()];
+        let ekle = |ozetler: &mut [SutunOzeti], m: &Array2<Float>| {
+            for satir in m.rows() {
+                for (o, v) in ozetler.iter_mut().zip(satir) {
+                    o.ekle(*v);
+                }
+            }
+        };
+        if let Some((x, y)) = &self.egitim_onbellek {
+            ekle(&mut x_ozet, x);
+            ekle(&mut y_ozet, y);
+        } else {
+            egitim_satirlarini_gez(&self.sema, |degerler| {
+                let mut j = 0;
+                for (i, &v) in degerler.iter().enumerate() {
+                    if i == self.sema.hedef_idx {
+                        y_ozet[0].ekle(v);
+                    } else {
+                        x_ozet[j].ekle(v);
+                        j += 1;
+                    }
+                }
+            })?;
+        }
+        self.hazirlik.ozellik = ozellik.map(|t| olcek_kur(t, &x_ozet));
+        self.hazirlik.hedef = hedef.map(|t| olcek_kur(t, &y_ozet));
+        Ok(())
+    }
+
+    /// Ölçek ve sınıf adları.
+    pub fn hazirlik(&self) -> &VeriHazirlik {
+        &self.hazirlik
+    }
+
+    /// `bos="atla"` ile atlanan satır sayısı.
+    pub(crate) fn atlanan_satir(&self) -> usize {
+        let i = &self.sema.indeks;
+        i.satir_nolari.last().map_or(0, |son| son - i.toplam_satir)
     }
 
     /// Bellek içi (disk kullanmayan) veri akışı — WASM / sentetik XOR vb.
@@ -179,14 +304,19 @@ impl CsvVeriAkisi {
             indeks: CsvSatirIndeksi {
                 satir_ofsetleri: vec![0; n],
                 toplam_satir: n,
+                satir_nolari: Vec::new(),
             },
             egitim_satirlari: (0..egitim_sayisi).collect(),
+            siniflar: Vec::new(),
+            bos: BosKurali::Hata,
+            doldurma: Vec::new(),
         };
         Self {
             sema,
             val_onbellek: dogrulama,
             bolme_orani,
             egitim_onbellek: Some(egitim),
+            hazirlik: VeriHazirlik::default(),
         }
     }
 
@@ -235,6 +365,20 @@ impl CsvVeriAkisi {
         self.egitim_onbellek.clone()
     }
 
+    /// Eğitim satırlarının tamamı. Diskteki CSV en fazla 20 milyon hücreyse belleğe okunur;
+    /// daha büyüğünde `None`.
+    pub(crate) fn egitim_satirlari_oku(&self) -> Result<Option<(Array2<Float>, Array2<Float>)>> {
+        const AZAMI_HUCRE: usize = 20_000_000;
+        if self.egitim_onbellek.is_some() {
+            return Ok(self.egitim_matrisleri());
+        }
+        let satirlar = &self.sema.egitim_satirlari;
+        if satirlar.len().saturating_mul(self.sema.n_sutun) > AZAMI_HUCRE {
+            return Ok(None);
+        }
+        satirlari_oku(&self.sema, satirlar).map(Some)
+    }
+
     /// Diskteki CSV'nin bütün satırlarını okuyup her hücrenin sayı, her satırın doğru sütun
     /// sayısında olduğunu denetler; satırlar bellekte tutulmaz. Eğitim satırları normalde
     /// ancak `egit` sırasında okunur; `turk denetle` hatayı önceden bildirmek için çağırır.
@@ -257,6 +401,9 @@ impl CsvVeriAkisi {
                 continue;
             }
             satir_no += 1;
+            if sema.bos == BosKurali::Atla && bos_hucre_var(&ham, sema.ayirici) {
+                continue;
+            }
             satir_ayristir(&ham, satir_no, sema)?;
         }
         Ok(())
@@ -391,8 +538,12 @@ impl CsvEpochOkuyucu {
                 indeks: CsvSatirIndeksi {
                     satir_ofsetleri: vec![],
                     toplam_satir: x.nrows(),
+                    satir_nolari: Vec::new(),
                 },
                 egitim_satirlari: okuma_sirasi.clone(),
+                siniflar: Vec::new(),
+                bos: BosKurali::Hata,
+                doldurma: Vec::new(),
             },
             batch_boyutu,
             okuma_sirasi,
@@ -476,11 +627,12 @@ impl CsvEpochOkuyucu {
 
         for satir_idx in chunk {
             let ham = self.satir_offsetten_oku(satir_idx)?;
-            let satir = ham.trim();
-            if satir.is_empty() {
+            let satir = ham.as_str();
+            if satir.trim().is_empty() {
                 continue;
             }
-            let (ozellikler, hedef) = self.satir_isle(satir, satir_idx + 1)?;
+            let (ozellikler, hedef) =
+                self.satir_isle(satir, self.sema.indeks.satir_no(satir_idx))?;
             x_satirlar.push(ozellikler);
             y_degerler.push(hedef);
         }
@@ -517,13 +669,19 @@ impl Iterator for CsvEpochOkuyucu {
 
 /// CSV başlığını okuyup şema metadata'sını döndürür.
 pub fn csv_semasi_oku(dosya_yolu: &str, hedef_kolon: Option<&str>) -> Result<CsvSemasi> {
-    let (sema, _) = csv_semasi_ve_indeks(dosya_yolu, hedef_kolon, &mut None::<fn(usize)>)?;
+    let (sema, _) = csv_semasi_ve_indeks(
+        dosya_yolu,
+        hedef_kolon,
+        &CsvAyarlari::default(),
+        &mut None::<fn(usize)>,
+    )?;
     Ok(sema)
 }
 
 fn csv_semasi_ve_indeks<F>(
     dosya_yolu: &str,
     hedef_kolon: Option<&str>,
+    ayarlar: &CsvAyarlari,
     on_satir: &mut Option<F>,
 ) -> Result<(CsvSemasi, CsvSatirIndeksi)>
 where
@@ -558,9 +716,9 @@ where
     }
 
     let ayirici = ayirici_bul(ilk_satir);
-    let basliklar: Vec<String> = ilk_satir
-        .split(ayirici)
-        .map(|s| s.trim().trim_matches('"').to_string())
+    let basliklar: Vec<String> = hucreler(ilk_satir, ayirici)
+        .iter()
+        .map(|s| s.trim().to_string())
         .collect();
 
     let n_sutun = basliklar.len();
@@ -571,7 +729,14 @@ where
         )));
     }
 
-    let baslik_var = hucre_ayristir(&basliklar[0], 1, 0, ayirici).is_err();
+    let sayi_mi = |h: &String| hucre_ayristir(h, 1, 0, ayirici).is_ok();
+    // İlk hücre boşsa ya başlıktaki adsız sütundur ya da eksik bir değer: satırda sayı
+    // varsa veri satırıdır
+    let baslik_var = if bos_mu(&basliklar[0]) {
+        !basliklar.iter().any(sayi_mi)
+    } else {
+        !sayi_mi(&basliklar[0])
+    };
     let hedef_idx = match (hedef_kolon, baslik_var) {
         (Some(ad), true) => basliklar
             .iter()
@@ -596,24 +761,38 @@ where
     };
 
     let mut satir_ofsetleri = Vec::new();
-
-    if !baslik_var {
-        // İlk satır veri satırı — ofset 0
-        satir_ofsetleri.push(0);
-    }
+    let mut satir_nolari = Vec::new();
+    let mut siniflar = SinifToplayici::yeni(hedef_idx, ayirici, ayarlar)?;
 
     let mut satir = String::new();
+    // Başlıksız dosyada ilk satır da veridir (ofset 0)
+    let mut bekleyen = (!baslik_var).then(|| ilk_satir.to_string());
+    let mut satir_no = 0;
     loop {
-        let offset = ofset;
-        let n = dosyadan_satir_oku(&mut file, &mut satir)
-            .map_err(|e| TurkError::IOError(format!("Satır okunamadı: {e}")))?;
-        if n == 0 {
-            break;
+        let offset;
+        if let Some(ilk) = bekleyen.take() {
+            offset = 0;
+            satir = ilk;
+        } else {
+            offset = ofset;
+            let n = dosyadan_satir_oku(&mut file, &mut satir)
+                .map_err(|e| TurkError::IOError(format!("Satır okunamadı: {e}")))?;
+            if n == 0 {
+                break;
+            }
+            ofset += n as u64;
         }
-        ofset += n as u64;
         if satir.trim().is_empty() {
             continue;
         }
+        satir_no += 1;
+        if ayarlar.bos == BosKurali::Atla {
+            if bos_hucre_var(&satir, ayirici) {
+                continue;
+            }
+            satir_nolari.push(satir_no);
+        }
+        siniflar.ekle(&satir, satir_no)?;
         satir_ofsetleri.push(offset);
         if let Some(cb) = on_satir {
             let n = satir_ofsetleri.len();
@@ -629,13 +808,26 @@ where
 
     if satir_ofsetleri.is_empty() {
         return Err(TurkError::DataError(format!(
-            "'{dosya_yolu}' veri satırı içermiyor."
+            "'{dosya_yolu}' {}",
+            if satir_no > 0 {
+                "içindeki her satırda boş hücre var; bos=\"atla\" geriye satır bırakmadı \
+                 (bos=\"ortalama\" ya da bos=\"ortanca\" deneyin)."
+            } else {
+                "veri satırı içermiyor."
+            }
         )));
     }
 
     let indeks = CsvSatirIndeksi {
         toplam_satir: satir_ofsetleri.len(),
         satir_ofsetleri,
+        // Son satırlar atlandıysa da sayı doğru çıksın diye toplam en sona eklenir
+        satir_nolari: {
+            if ayarlar.bos == BosKurali::Atla {
+                satir_nolari.push(satir_no);
+            }
+            satir_nolari
+        },
     };
 
     let sema = CsvSemasi {
@@ -647,9 +839,206 @@ where
         ayirici,
         indeks: indeks.clone(),
         egitim_satirlari: (0..indeks.toplam_satir).collect(),
+        siniflar: siniflar.bitir()?,
+        bos: ayarlar.bos,
+        doldurma: match ayarlar.bos {
+            BosKurali::Sabit(v) => vec![v; n_sutun],
+            _ => Vec::new(),
+        },
     };
 
     Ok((sema, indeks))
+}
+
+/// Bir CSV satırını hücrelere ayırır. Çift tırnak içindeki ayırıcı hücreyi bölmez,
+/// `""` tek tırnaktır.
+fn hucreler(satir: &str, ayirici: char) -> Vec<std::borrow::Cow<'_, str>> {
+    use std::borrow::Cow;
+    let satir = satir
+        .trim_start_matches('\u{feff}')
+        .trim_end_matches(['\r', '\n']);
+    if !satir.contains('"') {
+        return satir.split(ayirici).map(Cow::Borrowed).collect();
+    }
+    let mut cikti = Vec::new();
+    let mut hucre = String::new();
+    let mut tirnakta = false;
+    let mut harfler = satir.chars().peekable();
+    while let Some(c) = harfler.next() {
+        match c {
+            '"' if tirnakta && harfler.peek() == Some(&'"') => {
+                hucre.push('"');
+                harfler.next();
+            }
+            // Hücrenin ortasındaki tırnak (ör. 15" ekran) yazının parçasıdır
+            '"' if tirnakta || hucre.trim().is_empty() => tirnakta = !tirnakta,
+            c if c == ayirici && !tirnakta => cikti.push(Cow::Owned(std::mem::take(&mut hucre))),
+            c => hucre.push(c),
+        }
+    }
+    cikti.push(Cow::Owned(hucre));
+    cikti
+}
+
+/// Değeri olmayan hücre: boş, `NA`, `N/A`, `NaN` ya da `null`.
+fn bos_mu(hucre: &str) -> bool {
+    let h = hucre.trim();
+    h.is_empty()
+        || ["na", "n/a", "nan", "null"]
+            .iter()
+            .any(|b| h.eq_ignore_ascii_case(b))
+}
+
+fn bos_hucre_var(satir: &str, ayirici: char) -> bool {
+    hucreler(satir, ayirici).iter().any(|h| bos_mu(h))
+}
+
+/// Dosya indekslenirken hedef sütundaki sınıf adlarını toplar. Hedefin ilk değeri
+/// sayıysa sütun sayı kabul edilir ve kalan satırlara bakılmaz.
+struct SinifToplayici {
+    hedef_idx: usize,
+    ayirici: char,
+    bos: BosKurali,
+    /// `siniflar=[...]` ile verilen liste
+    verilen: Option<Vec<String>>,
+    /// `None`: sütun sayı
+    bulunan: Option<std::collections::BTreeSet<String>>,
+}
+
+impl SinifToplayici {
+    fn yeni(hedef_idx: usize, ayirici: char, ayarlar: &CsvAyarlari) -> Result<Self> {
+        if let Some(s) = &ayarlar.siniflar {
+            let farkli: std::collections::BTreeSet<_> = s.iter().collect();
+            if s.len() < 2 || farkli.len() != s.len() {
+                return Err(TurkError::ValueError(format!(
+                    "siniflar en az iki farklı ad içermeli ve adlar yinelenmemeli, gelen: {}",
+                    s.join(", ")
+                )));
+            }
+        }
+        Ok(Self {
+            hedef_idx,
+            ayirici,
+            bos: ayarlar.bos,
+            verilen: ayarlar.siniflar.clone(),
+            bulunan: Some(Default::default()),
+        })
+    }
+
+    fn ekle(&mut self, satir: &str, satir_no: usize) -> Result<()> {
+        let Some(bulunan) = &mut self.bulunan else {
+            return Ok(());
+        };
+        // Eksik sütunlu satırı ve boş hedefi satır ayrıştırıcısı bildirir
+        let hucreler = hucreler(satir, self.ayirici);
+        let Some(h) = hucreler.get(self.hedef_idx).map(|h| h.trim()) else {
+            return Ok(());
+        };
+        if h.is_empty() || (self.bos != BosKurali::Hata && bos_mu(h)) {
+            return Ok(());
+        }
+        if let Some(verilen) = &self.verilen {
+            if !verilen.iter().any(|s| s == h) {
+                return Err(TurkError::DataError(format!(
+                    "{satir_no}. veri satırı: '{h}' siniflar listesinde yok ({})",
+                    verilen.join(", ")
+                )));
+            }
+        } else if hucre_sayisi(h, self.ayirici).is_some() {
+            if let Some(ad) = bulunan.first() {
+                return Err(TurkError::DataError(format!(
+                    "{satir_no}. veri satırı: hedef sütunda hem yazı ('{ad}') hem sayı ('{h}') \
+                     var. Sayı tahmini için yazıyı düzeltin; sayılar da sınıf adıysa adları \
+                     siniflar=[...] ile verin."
+                )));
+            }
+            self.bulunan = None;
+            return Ok(());
+        }
+        if !bulunan.contains(h) {
+            bulunan.insert(h.to_string());
+        }
+        Ok(())
+    }
+
+    fn bitir(self) -> Result<Vec<String>> {
+        if let Some(v) = self.verilen {
+            return Ok(v);
+        }
+        // Tek sınıf burada hata değil: eğitilmiş modeli ölçen bir test dosyası olabilir
+        // (eğitimde `VeriUyumu::kur` denetler)
+        Ok(self.bulunan.into_iter().flatten().collect())
+    }
+}
+
+/// Eğitim satırlarını dosya sırasıyla okuyup sayıya çevirir; bellekte tek satır tutar.
+fn egitim_satirlarini_gez(sema: &CsvSemasi, mut f: impl FnMut(&[Float])) -> Result<()> {
+    let mut file = BufReader::new(
+        File::open(&sema.kaynak)
+            .map_err(|e| TurkError::IOError(format!("'{}' açılamadı: {e}", sema.kaynak)))?,
+    );
+    let mut sira = sema.egitim_satirlari.clone();
+    sira.sort_unstable();
+    let mut ham = String::new();
+    let mut konum = 0u64;
+    for idx in sira {
+        let ofset = sema.indeks.satir_ofsetleri[idx];
+        // Yakın satıra tampon boşaltılmadan gidilir
+        file.seek_relative((ofset - konum) as i64)
+            .map_err(|e| TurkError::IOError(format!("Seek hatası: {e}")))?;
+        konum = ofset + dosyadan_satir_oku(&mut file, &mut ham)? as u64;
+        f(&satir_ayristir(&ham, sema.indeks.satir_no(idx), sema)?);
+    }
+    Ok(())
+}
+
+/// Boş olmayan bir listenin ortancası (çift sayıda değerde ortadaki ikisinin ortalaması).
+fn ortanca(mut degerler: Vec<Float>) -> Float {
+    degerler.sort_by(Float::total_cmp);
+    let n = degerler.len();
+    if n % 2 == 1 {
+        degerler[n / 2]
+    } else {
+        (degerler[n / 2 - 1] + degerler[n / 2]) / 2.0
+    }
+}
+
+/// `bos="ortalama"` / `bos="ortanca"`: sütunların doldurma değerlerini eğitim
+/// satırlarından hesaplar. Hesap sırasında boş hücreler `NaN` gelir.
+fn doldurma_hesapla(sema: &mut CsvSemasi) -> Result<()> {
+    if !matches!(sema.bos, BosKurali::Ortalama | BosKurali::Ortanca) {
+        return Ok(());
+    }
+    let mut ozet = vec![SutunOzeti::yeni(); sema.n_sutun];
+    egitim_satirlarini_gez(sema, |degerler| {
+        for (i, &v) in degerler.iter().enumerate() {
+            ozet[i].ekle(v);
+        }
+    })?;
+    if let Some(i) = ozet.iter().position(|o| o.adet() == 0) {
+        return Err(TurkError::DataError(format!(
+            "{}. sütunun eğitim satırlarında hiç değer yok; boş hücreler doldurulamaz \
+             (sütunu çıkarın ya da bos=0 gibi bir sayı verin)",
+            i + 1
+        )));
+    }
+    sema.doldurma = if sema.bos == BosKurali::Ortalama {
+        ozet.iter()
+            .map(|o| crate::dtype::from_f64(o.ortalama()))
+            .collect()
+    } else {
+        // Doğrulama satırlarında başka sütunlar da boş olabilir: ortanca hepsi için gerekir
+        let mut sutunlar = vec![Vec::new(); sema.n_sutun];
+        egitim_satirlarini_gez(sema, |degerler| {
+            for (s, &v) in sutunlar.iter_mut().zip(degerler) {
+                if !v.is_nan() {
+                    s.push(v);
+                }
+            }
+        })?;
+        sutunlar.into_iter().map(ortanca).collect()
+    };
+    Ok(())
 }
 
 /// Eğitim/doğrulama bölmesi için sabit tohumlu üreteç. Aynı veri her
@@ -706,7 +1095,7 @@ fn satirlari_oku(
     let mut y_degerler = Vec::with_capacity(satir_indeksleri.len());
 
     for &idx in satir_indeksleri {
-        let satir_no = idx + 1;
+        let satir_no = sema.indeks.satir_no(idx);
         let offset = sema.indeks.satir_ofsetleri[idx];
         file.seek(SeekFrom::Start(offset))
             .map_err(|e| TurkError::IOError(format!("Seek hatası: {e}")))?;
@@ -758,14 +1147,32 @@ fn ayirici_bul(satir: &str) -> char {
     }
 }
 
-/// Bir veri satırını sayılara çevirir; sütun sayısı şemaya uymuyorsa hata verir.
+/// Bir veri satırını sayılara çevirir; sütun sayısı şemaya uymuyorsa hata verir. Yazılı
+/// hedef sınıf kimliğine çevrilir, boş hücreye şemadaki kural uygulanır.
 fn satir_ayristir(ham: &str, satir_no: usize, sema: &CsvSemasi) -> Result<Vec<Float>> {
-    let degerler: Vec<Float> = ham
-        .trim_end_matches(['\r', '\n'])
-        .split(sema.ayirici)
-        .enumerate()
-        .map(|(sutun, s)| hucre_ayristir(s, satir_no, sutun, sema.ayirici))
-        .collect::<Result<_>>()?;
+    let hucreler = hucreler(ham, sema.ayirici);
+    let mut degerler = Vec::with_capacity(sema.n_sutun);
+    for (sutun, h) in hucreler.iter().enumerate() {
+        let hedef = sutun == sema.hedef_idx;
+        degerler.push(if sema.bos != BosKurali::Hata && bos_mu(h) {
+            if hedef {
+                return Err(TurkError::DataError(format!(
+                    "{satir_no}. veri satırı, {}. sütun: hedef değeri boş; hedef doldurulmaz. \
+                     Değeri yazın ya da bos=\"atla\" kullanın.",
+                    sutun + 1
+                )));
+            }
+            sema.doldurma.get(sutun).copied().unwrap_or(Float::NAN)
+        } else if hedef && !sema.siniflar.is_empty() {
+            sinif_kimligi(h.trim(), satir_no, sutun, &sema.siniflar)?
+        } else {
+            hucre_ayristir(h, satir_no, sutun, sema.ayirici).map_err(|e| match e {
+                TurkError::DataError(m) if !hedef => TurkError::DataError(m),
+                TurkError::DataError(m) => TurkError::DataError(format!("hedef sütun: {m}")),
+                diger => diger,
+            })?
+        });
+    }
     if degerler.len() != sema.n_sutun {
         return Err(TurkError::DataError(format!(
             "{satir_no}. veri satırı: sütun sayısı uyumsuz: beklenen {}, gelen {}",
@@ -776,36 +1183,53 @@ fn satir_ayristir(ham: &str, satir_no: usize, sema: &CsvSemasi) -> Result<Vec<Fl
     Ok(degerler)
 }
 
+fn sinif_kimligi(ad: &str, satir_no: usize, sutun: usize, siniflar: &[String]) -> Result<Float> {
+    match siniflar.iter().position(|s| s == ad) {
+        Some(i) => Ok(i as Float),
+        None => Err(TurkError::DataError(format!(
+            "{satir_no}. veri satırı, {}. sütun: {}",
+            sutun + 1,
+            if ad.is_empty() {
+                "sınıf adı boş (değeri yazın ya da bos=\"atla\" kullanın)".to_string()
+            } else {
+                format!("'{ad}' bilinen bir sınıf değil ({})", siniflar.join(", "))
+            }
+        ))),
+    }
+}
+
+/// Hücredeki sayı; `;` / sekme ayırıcılı dosyalarda ondalık virgül de okunur.
+fn hucre_sayisi(temiz: &str, ayirici: char) -> Option<Float> {
+    if ayirici != ',' && temiz.contains(',') {
+        temiz.replace(',', ".").parse().ok()
+    } else {
+        temiz.parse().ok()
+    }
+}
+
 /// Tek bir CSV hücresini sayıya çevirir; sayı olmayan ve sonlu olmayan
 /// (NaN, inf) değerleri satır/sütun bilgisiyle reddeder.
 fn hucre_ayristir(ham: &str, satir_no: usize, sutun: usize, ayirici: char) -> Result<Float> {
     // Başlıksız dosyada UTF-8 BOM (Excel) ilk hücreye yapışık gelir
     let temiz = ham.trim_start_matches('\u{feff}').trim().trim_matches('"');
-    // `;` / sekme ayırıcılı dosyalarda ondalık virgül: "1,5" → 1.5
-    let normal;
-    let temiz = if ayirici != ',' && temiz.contains(',') {
-        normal = temiz.replace(',', ".");
-        normal.as_str()
-    } else {
-        temiz
-    };
-    let deger = temiz.parse::<Float>().map_err(|_| {
+    let deger = hucre_sayisi(temiz, ayirici).ok_or_else(|| {
         let sutun = sutun + 1;
-        TurkError::DataError(if temiz.is_empty() {
+        TurkError::DataError(if bos_mu(temiz) {
             format!(
-                "{satir_no}. veri satırı, {sutun}. sütun: boş hücre \
-                 (değeri doldurun ya da satırı silin)"
+                "{satir_no}. veri satırı, {sutun}. sütun: boş hücre (değeri doldurun ya da \
+                 veri_yukle'ye bos=\"ortalama\", bos=\"ortanca\" ya da bos=\"atla\" verin)"
             )
         } else {
             format!(
                 "{satir_no}. veri satırı, {sutun}. sütun: sayısal olmayan hücre '{temiz}' \
-                 (metinleri, ör. sınıf adlarını, 0, 1, 2 … sayılarına çevirin)"
+                 (özellik sütunları sayı olmalı; yazı yalnız hedef sütunda sınıf adı olabilir)"
             )
         })
     })?;
     if !deger.is_finite() {
         return Err(TurkError::DataError(format!(
-            "{satir_no}. veri satırı, {}. sütun: sonlu olmayan değer '{temiz}' (NaN/inf kabul edilmez)",
+            "{satir_no}. veri satırı, {}. sütun: sonlu olmayan değer '{temiz}' (NaN/inf kabul \
+             edilmez; NaN eksik değerse veri_yukle'ye bos=... verin)",
             sutun + 1
         )));
     }
